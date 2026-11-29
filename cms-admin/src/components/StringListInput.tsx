@@ -1,4 +1,6 @@
 import { useState } from "react"
+import { reorderById, useDragReorder } from "../hooks/useDragReorder"
+import { IconGrip } from "./Icons"
 
 interface StringListInputProps {
   label: string
@@ -19,6 +21,20 @@ export function StringListInput({
 }: StringListInputProps) {
   const [draft, setDraft] = useState("")
 
+  const drag = useDragReorder((dragId, targetId, position) => {
+    const indexed = values.map((val, idx) => ({ id: String(idx), val }))
+    const reordered = reorderById(
+      indexed,
+      item => item.id,
+      dragId,
+      targetId,
+      position
+    )
+    if (reordered) {
+      onChange(reordered.map(item => item.val))
+    }
+  })
+
   function handleAdd() {
     const trimmed = draft.trim()
     if (!trimmed) return
@@ -34,14 +50,6 @@ export function StringListInput({
 
   function handleRemove(idx: number) {
     onChange(values.filter((_, i) => i !== idx))
-  }
-
-  function handleMove(idx: number, delta: number) {
-    const target = idx + delta
-    if (target < 0 || target >= values.length) return
-    const copy = [...values]
-    ;[copy[idx], copy[target]] = [copy[target], copy[idx]]
-    onChange(copy)
   }
 
   function toggleAwardPrefix(idx: number) {
@@ -61,9 +69,23 @@ export function StringListInput({
       {values.length > 0 && (
         <ul className="list-editor">
           {values.map((val, idx) => {
+            const rowId = String(idx)
+            const rowDrag = drag.getRowProps(rowId)
             const isTrophy = supportAwardPrefix && val.includes("[a] ")
             return (
-              <li key={`${idx}`} className="list-editor-row">
+              <li
+                key={rowId}
+                draggable={rowDrag.draggable}
+                onDragStart={rowDrag.onDragStart}
+                onDragOver={rowDrag.onDragOver}
+                onDragLeave={rowDrag.onDragLeave}
+                onDrop={rowDrag.onDrop}
+                onDragEnd={rowDrag.onDragEnd}
+                className={`list-editor-row ${rowDrag.className}`}
+              >
+                <span {...drag.getHandleProps(rowId)}>
+                  <IconGrip size={15} />
+                </span>
                 {supportAwardPrefix && (
                   <button
                     type="button"
@@ -80,34 +102,14 @@ export function StringListInput({
                   value={val}
                   onChange={e => handleUpdate(idx, e.target.value)}
                 />
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    title="上移"
-                    disabled={idx === 0}
-                    onClick={() => handleMove(idx, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    title="下移"
-                    disabled={idx === values.length - 1}
-                    onClick={() => handleMove(idx, 1)}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-icon btn-icon-danger"
-                    title="刪除"
-                    onClick={() => handleRemove(idx)}
-                  >
-                    ✕
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="btn-icon btn-icon-danger"
+                  title="刪除"
+                  onClick={() => handleRemove(idx)}
+                >
+                  ✕
+                </button>
               </li>
             )
           })}

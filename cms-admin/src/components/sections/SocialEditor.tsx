@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { fetchSocialList, saveSocialItem } from "../../lib/cmsApi"
+import { reorderById, useDragReorder } from "../../hooks/useDragReorder"
 import { SOCIAL_PLATFORMS, type SocialItem } from "../../types/portfolio"
+import { IconGrip } from "../Icons"
 
 export function SocialEditor() {
   const [items, setItems] = useState<SocialItem[]>([])
@@ -42,6 +44,36 @@ export function SocialEditor() {
     void load()
   }, [])
 
+  const drag = useDragReorder(async (dragId, targetId, position) => {
+    const reordered = reorderById(
+      items,
+      it => it.id,
+      dragId,
+      targetId,
+      position
+    )
+    if (!reordered) return
+    const withOrder = reordered.map((it, i) => ({ ...it, order: i }))
+    setItems(withOrder)
+    setNotice(null)
+    try {
+      await Promise.all(
+        withOrder.map(it =>
+          saveSocialItem(
+            { order: it.order, name: it.name, url: it.url },
+            it.id
+          )
+        )
+      )
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "更新順序失敗",
+      })
+      await load()
+    }
+  })
+
   function updateUrl(id: string, nextUrl: string) {
     setItems(prev =>
       prev.map(it =>
@@ -75,34 +107,6 @@ export function SocialEditor() {
     }
   }
 
-  async function handleMove(idx: number, delta: number) {
-    const target = idx + delta
-    if (target < 0 || target >= items.length) return
-    const reordered = [...items]
-    ;[reordered[idx], reordered[target]] = [
-      reordered[target],
-      reordered[idx],
-    ]
-    const withOrder = reordered.map((it, i) => ({ ...it, order: i }))
-    setItems(withOrder)
-    try {
-      await Promise.all(
-        withOrder.map(it =>
-          saveSocialItem(
-            { order: it.order, name: it.name, url: it.url },
-            it.id
-          )
-        )
-      )
-    } catch (err) {
-      setNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : "更新順序失敗",
-      })
-      await load()
-    }
-  }
-
   if (loading) return <p className="hint">載入社群連結中…</p>
 
   return (
@@ -111,7 +115,7 @@ export function SocialEditor() {
         <div>
           <h2>社群連結（Social）</h2>
           <p className="hint">
-            有填寫網址的平台才會出現在側邊欄 Connect 區塊，留空即隱藏
+            按住左側拖曳手把調整順序；有填寫網址的平台才會顯示於側邊欄 Connect
           </p>
         </div>
         <button
@@ -134,48 +138,43 @@ export function SocialEditor() {
       )}
 
       <div className="item-list">
-        {items.map((item, idx) => (
-          <div key={item.id} className="social-row">
-            <div className="social-name">
-              <span className="order-pill">#{idx + 1}</span>
-              <strong className="mono">{item.name}</strong>
-              {item.url ? (
-                <span className="badge badge-ok">啟用</span>
-              ) : (
-                <span className="badge">未設定</span>
-              )}
-            </div>
+        {items.map((item, idx) => {
+          const rowDrag = drag.getRowProps(item.id)
+          return (
+            <div
+              key={item.id}
+              draggable={rowDrag.draggable}
+              onDragStart={rowDrag.onDragStart}
+              onDragOver={rowDrag.onDragOver}
+              onDragLeave={rowDrag.onDragLeave}
+              onDrop={rowDrag.onDrop}
+              onDragEnd={rowDrag.onDragEnd}
+              className={`social-row ${rowDrag.className}`}
+            >
+              <span {...drag.getHandleProps(item.id)}>
+                <IconGrip />
+              </span>
 
-            <input
-              type="url"
-              className="input"
-              value={item.url || ""}
-              placeholder={`https://... (${item.name} 個人連結)`}
-              onChange={e => updateUrl(item.id, e.target.value)}
-            />
+              <div className="social-name">
+                <span className="order-pill">#{idx + 1}</span>
+                <strong className="mono">{item.name}</strong>
+                {item.url ? (
+                  <span className="badge badge-ok">啟用</span>
+                ) : (
+                  <span className="badge">未設定</span>
+                )}
+              </div>
 
-            <div className="row-actions">
-              <button
-                type="button"
-                className="btn-icon"
-                title="上移"
-                disabled={idx === 0}
-                onClick={() => void handleMove(idx, -1)}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="btn-icon"
-                title="下移"
-                disabled={idx === items.length - 1}
-                onClick={() => void handleMove(idx, 1)}
-              >
-                ↓
-              </button>
+              <input
+                type="url"
+                className="input"
+                value={item.url || ""}
+                placeholder={`https://... (${item.name} 個人連結)`}
+                onChange={e => updateUrl(item.id, e.target.value)}
+              />
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </form>
   )

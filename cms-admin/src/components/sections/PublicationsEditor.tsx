@@ -16,6 +16,7 @@ import {
   type MergeAction,
   type PlannedImportItem,
 } from "../../lib/citationParser"
+import { reorderById, useDragReorder } from "../../hooks/useDragReorder"
 import {
   getPublicationMainCategory,
   PUBLICATION_VENUE_OPTIONS,
@@ -23,6 +24,10 @@ import {
   type PublicationMainCategory,
   type PublicationVenueType,
 } from "../../types/portfolio"
+import { IconGrip } from "../Icons"
+import { Modal } from "../Modal"
+
+const PUB_FORM_ID = "publication-editor-form"
 
 function createEmptyPub(order: number): Omit<PublicationItem, "id"> {
   return {
@@ -69,11 +74,12 @@ export function PublicationsEditor() {
     text: string
   } | null>(null)
 
-  // Batch BibTeX / APA Import state
+  // Batch BibTeX / APA Import modal state
   const [importOpen, setImportOpen] = useState(false)
   const [importFormat, setImportFormat] = useState<CitationFormat>("auto")
   const [importRawText, setImportRawText] = useState("")
   const [importPlan, setImportPlan] = useState<PlannedImportItem[]>([])
+  const [importError, setImportError] = useState<string | null>(null)
   const [insertPosition, setInsertPosition] = useState<"top" | "bottom">("top")
   const [importing, setImporting] = useState(false)
   const bibFileRef = useRef<HTMLInputElement>(null)
@@ -102,6 +108,44 @@ export function PublicationsEditor() {
   useEffect(() => {
     void load()
   }, [])
+
+  const drag = useDragReorder(async (dragId, targetId, position) => {
+    const reordered = reorderById(
+      items,
+      it => it.id,
+      dragId,
+      targetId,
+      position
+    )
+    if (!reordered) return
+    const withOrder = reordered.map((it, i) => ({ ...it, order: i }))
+    setItems(withOrder)
+    setNotice(null)
+    try {
+      await updateCollectionOrder(
+        "publications",
+        withOrder.map(it => it.id)
+      )
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "更新排序失敗",
+      })
+      await load()
+    }
+  })
+
+  function closeEditModal() {
+    if (saving) return
+    setEditingId(null)
+    setDraft(null)
+  }
+
+  function closeImportModal() {
+    if (importing) return
+    setImportOpen(false)
+    setImportError(null)
+  }
 
   function startNew() {
     setImportOpen(false)
@@ -139,10 +183,7 @@ export function PublicationsEditor() {
         `偵測到 ${parsed.length} 筆引用，單筆表單僅帶入第 1 筆；如需多筆匯入請改用上方「BibTeX / APA 匯入」。`
       )
     }
-    if (
-      plan?.matchedExisting &&
-      plan.matchedExisting.id !== editingId
-    ) {
+    if (plan?.matchedExisting && plan.matchedExisting.id !== editingId) {
       warnings.push(
         `提醒：Firestore 已有相同或高度相似論文「${plan.matchedExisting.title}」，建議改用「BibTeX / APA 匯入」進行安全合併，避免重複建立。`
       )
@@ -167,7 +208,6 @@ export function PublicationsEditor() {
     setNotice(null)
     try {
       if (editingId === "NEW") {
-        // Insert new single publication at the top and re-sequence order
         const newId = await savePublication({ ...draft, order: 0 })
         await updateCollectionOrder("publications", [
           newId,
@@ -232,38 +272,15 @@ export function PublicationsEditor() {
     }
   }
 
-  async function handleMoveById(id: string, delta: number) {
-    const idx = items.findIndex(it => it.id === id)
-    const target = idx + delta
-    if (idx < 0 || target < 0 || target >= items.length) return
-    const reordered = [...items]
-    ;[reordered[idx], reordered[target]] = [reordered[target], reordered[idx]]
-    const withOrder = reordered.map((it, i) => ({ ...it, order: i }))
-    setItems(withOrder)
-    try {
-      await updateCollectionOrder(
-        "publications",
-        withOrder.map(it => it.id)
-      )
-    } catch (err) {
-      setNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : "更新排序失敗",
-      })
-      await load()
-    }
-  }
-
   // --- Batch BibTeX / APA Import handlers ---
   function handleParseBatch() {
-    setNotice(null)
+    setImportError(null)
     const parsed = parseCitations(importRawText, importFormat, ownerFullname)
     if (parsed.length === 0) {
       setImportPlan([])
-      setNotice({
-        type: "error",
-        text: "未解析出任何有效的 BibTeX 或 APA 引用內容，請確認貼上的格式是否正確。",
-      })
+      setImportError(
+        "未解析出任何有效的 BibTeX 或 APA 引用內容，請確認貼上的格式是否正確。"
+      )
       return
     }
     const plan = buildImportPlan(parsed, items)
@@ -279,6 +296,7 @@ export function PublicationsEditor() {
       const content = typeof reader.result === "string" ? reader.result : ""
       setImportRawText(content)
       setImportFormat("bibtex")
+      setImportError(null)
       const parsed = parseCitations(content, "bibtex", ownerFullname)
       setImportPlan(buildImportPlan(parsed, items))
     }
@@ -309,7 +327,7 @@ export function PublicationsEditor() {
   async function handleCommitImport() {
     if (importPlan.length === 0) return
     setImporting(true)
-    setNotice(null)
+    setImportError(null)
     try {
       const result = await applyPublicationImportPlan(
         importPlan,
@@ -325,10 +343,7 @@ export function PublicationsEditor() {
         text: `匯入完成：新增 ${result.created} 筆、合併更新 ${result.updated} 筆、略過 ${result.skipped} 筆（既有精選、得獎與影片欄位均已完整保留）。`,
       })
     } catch (err) {
-      setNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : "批次匯入失敗",
-      })
+      setImportError(err instanceof Error ? err.message : "批次匯入失敗")
     } finally {
       setImporting(false)
     }
@@ -385,8 +400,7 @@ export function PublicationsEditor() {
         <div>
           <h2>論文發表（Publications · {items.length}）</h2>
           <p className="hint">
-            支援三大類別（Journal、Conference [Oral / Poster]、Demo）與 BibTeX /
-            APA 智慧比對匯入
+            按住左側拖曳手把調整順序；支援三大類別與 BibTeX / APA 智慧比對匯入
           </p>
         </div>
         <div className="btn-row">
@@ -396,11 +410,11 @@ export function PublicationsEditor() {
             onClick={() => {
               setEditingId(null)
               setDraft(null)
-              setImportOpen(v => !v)
-              setNotice(null)
+              setImportError(null)
+              setImportOpen(true)
             }}
           >
-            {importOpen ? "關閉匯入面板" : "BibTeX / APA 匯入"}
+            BibTeX / APA 匯入
           </button>
           <button
             type="button"
@@ -422,19 +436,231 @@ export function PublicationsEditor() {
         </div>
       )}
 
-      {/* Batch BibTeX / APA Import & Merge Panel */}
-      {importOpen && (
-        <section className="panel import-panel">
-          <div className="section-header">
-            <div>
-              <h3>BibTeX / APA 批次解析與智慧合併</h3>
-              <p className="hint">
-                貼上 Google Scholar 匯出的單筆或多筆 BibTeX（或上傳{" "}
-                <code>.bib</code> 檔）、或 APA 引用文字，系統會先與 Firestore
-                現有論文比對，絕不覆蓋你原本維護的精選、得獎與影片連結。
-              </p>
+      {/* Filter Pills + Search */}
+      <div className="filter-bar">
+        <div className="filter-pills">
+          <button
+            type="button"
+            className={`btn-chip ${
+              categoryFilter === "all" ? "btn-chip-active" : ""
+            }`}
+            onClick={() => setCategoryFilter("all")}
+          >
+            全部 ({items.length})
+          </button>
+          <button
+            type="button"
+            className={`btn-chip ${
+              categoryFilter === "Journal" ? "btn-chip-active" : ""
+            }`}
+            onClick={() => setCategoryFilter("Journal")}
+          >
+            Journal ({countByCat.Journal})
+          </button>
+          <button
+            type="button"
+            className={`btn-chip ${
+              categoryFilter === "Conference" ? "btn-chip-active" : ""
+            }`}
+            onClick={() => setCategoryFilter("Conference")}
+          >
+            Conference ({countByCat.Conference})
+          </button>
+          <button
+            type="button"
+            className={`btn-chip ${
+              categoryFilter === "Demo" ? "btn-chip-active" : ""
+            }`}
+            onClick={() => setCategoryFilter("Demo")}
+          >
+            Demo ({countByCat.Demo})
+          </button>
+          {countByCat.uncategorized > 0 && (
+            <button
+              type="button"
+              className={`btn-chip ${
+                categoryFilter === "uncategorized" ? "btn-chip-active" : ""
+              }`}
+              onClick={() => setCategoryFilter("uncategorized")}
+            >
+              未分類 ({countByCat.uncategorized})
+            </button>
+          )}
+        </div>
+
+        <input
+          type="search"
+          className="input search-compact"
+          value={search}
+          placeholder="搜尋論文標題、作者、會議或年份…"
+          onChange={e => setSearch(e.target.value)}
+        />
+      </div>
+
+      {/* Publications List */}
+      <div className="item-list">
+        {filtered.map(item => {
+          const globalIdx = items.findIndex(i => i.id === item.id)
+          const rowDrag = drag.getRowProps(item.id)
+          return (
+            <div
+              key={item.id}
+              draggable={rowDrag.draggable}
+              onDragStart={rowDrag.onDragStart}
+              onDragOver={rowDrag.onDragOver}
+              onDragLeave={rowDrag.onDragLeave}
+              onDrop={rowDrag.onDrop}
+              onDragEnd={rowDrag.onDragEnd}
+              className={`item-card ${rowDrag.className}`}
+            >
+              <span {...drag.getHandleProps(item.id)}>
+                <IconGrip />
+              </span>
+
+              <div className="item-main">
+                <div className="item-title-row">
+                  <span className="order-pill">#{globalIdx + 1}</span>
+                  <strong>{item.title}</strong>
+                  {item.selection && (
+                    <span className="badge badge-ok">精選</span>
+                  )}
+                  {item.award && (
+                    <span className="badge badge-warn">{item.award}</span>
+                  )}
+                </div>
+                <p className="item-meta">
+                  {item.proceedings || "未填會議/期刊"}
+                  {item.published ? ` · ${item.published}` : ""} · {item.authors}
+                </p>
+              </div>
+
+              <div className="row-actions">
+                <select
+                  className="input input-compact venue-quick-select"
+                  aria-label="快速設定發表分類"
+                  value={item.venueType || ""}
+                  disabled={patchingId === item.id}
+                  onChange={e =>
+                    void handleQuickVenueChange(item, e.target.value)
+                  }
+                >
+                  <option value="">未分類</option>
+                  {PUBLICATION_VENUE_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => startEdit(item)}
+                >
+                  編輯
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger-outline btn-sm"
+                  onClick={() => void handleDelete(item)}
+                >
+                  刪除
+                </button>
+              </div>
             </div>
+          )
+        })}
+      </div>
+
+      {/* Floating Modal: Batch BibTeX / APA Import & Merge */}
+      <Modal
+        open={importOpen}
+        size="lg"
+        title="BibTeX / APA 批次解析與智慧合併"
+        subtitle="系統會先與 Firestore 現有論文比對，絕不覆蓋既有的精選、得獎與影片連結"
+        onClose={closeImportModal}
+        footer={
+          importPlan.length > 0 ? (
+            <div className="modal-footer-spread">
+              <label className="checkbox-label">
+                <span>新論文插入位置：</span>
+                <select
+                  className="input input-compact"
+                  style={{ width: "auto" }}
+                  value={insertPosition}
+                  onChange={e =>
+                    setInsertPosition(e.target.value as "top" | "bottom")
+                  }
+                >
+                  <option value="top">插入列表最上方（推薦）</option>
+                  <option value="bottom">附加在列表尾端</option>
+                </select>
+              </label>
+
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={importing}
+                  onClick={closeImportModal}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={
+                    importing ||
+                    (planSummary.create === 0 && planSummary.merge === 0)
+                  }
+                  onClick={() => void handleCommitImport()}
+                >
+                  {importing
+                    ? "寫入 Firestore 中…"
+                    : `確認寫入（新增 ${planSummary.create} · 合併 ${planSummary.merge}）`}
+                </button>
+              </div>
+            </div>
+          ) : (
             <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={closeImportModal}
+              >
+                關閉
+              </button>
+            </div>
+          )
+        }
+      >
+        <div className="import-panel">
+          {importError && (
+            <div className="alert alert-error">{importError}</div>
+          )}
+
+          <div className="filter-bar">
+            <div className="filter-pills">
+              {(
+                [
+                  { value: "auto", label: "自動偵測" },
+                  { value: "bibtex", label: "BibTeX" },
+                  { value: "apa", label: "APA" },
+                ] as const
+              ).map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`btn-chip ${
+                    importFormat === opt.value ? "btn-chip-active" : ""
+                  }`}
+                  onClick={() => setImportFormat(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div>
               <input
                 ref={bibFileRef}
                 type="file"
@@ -452,33 +678,12 @@ export function PublicationsEditor() {
             </div>
           </div>
 
-          <div className="filter-pills">
-            {(
-              [
-                { value: "auto", label: "自動偵測" },
-                { value: "bibtex", label: "BibTeX" },
-                { value: "apa", label: "APA" },
-              ] as const
-            ).map(opt => (
-              <button
-                key={opt.value}
-                type="button"
-                className={`btn-chip ${
-                  importFormat === opt.value ? "btn-chip-active" : ""
-                }`}
-                onClick={() => setImportFormat(opt.value)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
           <textarea
             className="textarea mono"
-            rows={7}
+            rows={6}
             value={importRawText}
             placeholder={
-              "貼上 BibTeX（可一次貼多筆 @article / @inproceedings）或 APA 引用文字（每行一筆）…\n\n範例 BibTeX：\n@inproceedings{chen2020...\n  title={...},\n  author={Chen, Yang-Sheng and Han, Ping-Hsuan},\n  booktitle={ACM SIGGRAPH 2020 Posters},\n  year={2020}\n}"
+              "貼上 BibTeX（可一次貼多筆 @article / @inproceedings）或 APA 引用文字（每行一筆）…"
             }
             onChange={e => setImportRawText(e.target.value)}
           />
@@ -516,36 +721,34 @@ export function PublicationsEditor() {
                   <span className="badge">略過 {planSummary.skip} 筆</span>
                 </div>
 
-                <div className="btn-row">
-                  {planSummary.duplicates > 0 && (
-                    <>
-                      <span className="field-help">重複項批次策略：</span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => applyGlobalDuplicateAction("fill-missing")}
-                      >
-                        僅補空缺（推薦）
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => applyGlobalDuplicateAction("skip")}
-                      >
-                        全部略過
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          applyGlobalDuplicateAction("overwrite-bib")
-                        }
-                      >
-                        覆蓋書目欄位
-                      </button>
-                    </>
-                  )}
-                </div>
+                {planSummary.duplicates > 0 && (
+                  <div className="btn-row">
+                    <span className="field-help">重複項批次策略：</span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => applyGlobalDuplicateAction("fill-missing")}
+                    >
+                      僅補空缺
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => applyGlobalDuplicateAction("skip")}
+                    >
+                      全部略過
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() =>
+                        applyGlobalDuplicateAction("overwrite-bib")
+                      }
+                    >
+                      覆蓋書目欄位
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="import-plan-list">
@@ -666,325 +869,117 @@ export function PublicationsEditor() {
                   )
                 })}
               </div>
-
-              <div className="import-footer">
-                <label className="checkbox-label">
-                  <span>新論文插入位置：</span>
-                  <select
-                    className="input input-compact"
-                    style={{ width: "auto" }}
-                    value={insertPosition}
-                    onChange={e =>
-                      setInsertPosition(e.target.value as "top" | "bottom")
-                    }
-                  >
-                    <option value="top">插入列表最上方（推薦）</option>
-                    <option value="bottom">附加在列表尾端</option>
-                  </select>
-                </label>
-
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={
-                    importing ||
-                    (planSummary.create === 0 && planSummary.merge === 0)
-                  }
-                  onClick={() => void handleCommitImport()}
-                >
-                  {importing
-                    ? "寫入 Firestore 中…"
-                    : `確認寫入（新增 ${planSummary.create} · 合併 ${planSummary.merge}）`}
-                </button>
-              </div>
             </div>
           )}
-        </section>
-      )}
+        </div>
+      </Modal>
 
-      {/* Single Add / Edit Form */}
-      {draft && (
-        <form className="panel editor-form" onSubmit={handleSave}>
-          <div className="section-header">
-            <h3>{editingId === "NEW" ? "新增論文" : "編輯論文"}</h3>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setEditingId(null)
-                  setDraft(null)
-                }}
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={saving}
-              >
-                {saving ? "儲存中…" : "儲存論文"}
-              </button>
-            </div>
+      {/* Floating Modal: Single Publication Add / Edit */}
+      <Modal
+        open={Boolean(draft)}
+        size="lg"
+        title={editingId === "NEW" ? "新增論文" : "編輯論文"}
+        onClose={closeEditModal}
+        footer={
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={saving}
+              onClick={closeEditModal}
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              form={PUB_FORM_ID}
+              className="btn btn-primary btn-sm"
+              disabled={saving}
+            >
+              {saving ? "儲存中…" : "儲存論文"}
+            </button>
           </div>
-
-          <div className="quick-paste-box">
-            <label className="field-label">
-              從單筆 BibTeX 或 APA 快速帶入欄位（選用）
-            </label>
-            <textarea
-              className="textarea mono"
-              rows={3}
-              value={singleCitationText}
-              placeholder="貼上單筆 BibTeX 或 APA 引用文字，點擊右側按鈕自動拆解填入下方表單…"
-              onChange={e => setSingleCitationText(e.target.value)}
-            />
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={!singleCitationText.trim()}
-                onClick={handleQuickFillSingleForm}
-              >
-                自動解析並填入表單
-              </button>
-              {singleCitationText && (
+        }
+      >
+        {draft && (
+          <form
+            id={PUB_FORM_ID}
+            className="editor-form"
+            onSubmit={handleSave}
+          >
+            <div className="quick-paste-box">
+              <label className="field-label">
+                從單筆 BibTeX 或 APA 快速帶入欄位（選用）
+              </label>
+              <textarea
+                className="textarea mono"
+                rows={3}
+                value={singleCitationText}
+                placeholder="貼上單筆 BibTeX 或 APA 引用文字，點擊按鈕自動拆解填入下方表單…"
+                onChange={e => setSingleCitationText(e.target.value)}
+              />
+              <div className="btn-row">
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setSingleCitationText("")
-                    setSingleCitationWarning(null)
-                  }}
+                  disabled={!singleCitationText.trim()}
+                  onClick={handleQuickFillSingleForm}
                 >
-                  清空
+                  自動解析並填入表單
                 </button>
+                {singleCitationText && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setSingleCitationText("")
+                      setSingleCitationWarning(null)
+                    }}
+                  >
+                    清空
+                  </button>
+                )}
+              </div>
+              {singleCitationWarning && (
+                <p className="import-warn-note">⚠ {singleCitationWarning}</p>
               )}
             </div>
-            {singleCitationWarning && (
-              <p className="import-warn-note">⚠ {singleCitationWarning}</p>
-            )}
-          </div>
-
-          <div className="field-group">
-            <label className="field-label">論文標題（title）*</label>
-            <input
-              type="text"
-              className="input"
-              required
-              value={draft.title}
-              onChange={e => setDraft({ ...draft, title: e.target.value })}
-            />
-          </div>
-
-          <div className="field-group">
-            <label className="field-label">作者清單（authors）*</label>
-            <input
-              type="text"
-              className="input"
-              required
-              placeholder="Author A, Yang-Sheng Chen, Author B"
-              value={draft.authors}
-              onChange={e => setDraft({ ...draft, authors: e.target.value })}
-            />
-          </div>
-
-          <div className="form-grid-2">
-            <div className="field-group">
-              <label className="field-label">發表分類（venueType）</label>
-              <select
-                className="input"
-                value={draft.venueType || ""}
-                onChange={e =>
-                  setDraft({
-                    ...draft,
-                    venueType: (e.target.value ||
-                      null) as PublicationVenueType | null,
-                  })
-                }
-              >
-                <option value="">未分類</option>
-                {PUBLICATION_VENUE_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
 
             <div className="field-group">
-              <label className="field-label">會議 / 期刊（proceedings）</label>
+              <label className="field-label">論文標題（title）*</label>
               <input
                 type="text"
                 className="input"
-                placeholder="例如 ACM SIGGRAPH 2020 Posters"
-                value={draft.proceedings || ""}
-                onChange={e =>
-                  setDraft({ ...draft, proceedings: e.target.value || null })
-                }
+                required
+                value={draft.title}
+                onChange={e => setDraft({ ...draft, title: e.target.value })}
               />
             </div>
 
             <div className="field-group">
-              <label className="field-label">發表年份 / 日期（published）</label>
+              <label className="field-label">作者清單（authors）*</label>
               <input
                 type="text"
                 className="input"
-                placeholder="例如 2020/8/7 或 2020"
-                value={draft.published || ""}
-                onChange={e =>
-                  setDraft({ ...draft, published: e.target.value || null })
-                }
+                required
+                placeholder="Author A, Yang-Sheng Chen, Author B"
+                value={draft.authors}
+                onChange={e => setDraft({ ...draft, authors: e.target.value })}
               />
             </div>
 
-            <div className="field-group">
-              <label className="field-label">得獎名稱（award，選填）</label>
-              <input
-                type="text"
-                className="input"
-                placeholder="例如 Best Demo Award"
-                value={draft.award || ""}
-                onChange={e =>
-                  setDraft({ ...draft, award: e.target.value || null })
-                }
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">
-                論文連結（dwlink，留空前台會顯示 Accepted）
-              </label>
-              <input
-                type="url"
-                className="input"
-                value={draft.dwlink || ""}
-                onChange={e =>
-                  setDraft({ ...draft, dwlink: e.target.value || null })
-                }
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">影片連結（videolink，選填）</label>
-              <input
-                type="url"
-                className="input"
-                value={draft.videolink || ""}
-                onChange={e =>
-                  setDraft({ ...draft, videolink: e.target.value || null })
-                }
-              />
-            </div>
-          </div>
-
-          <div className="checkbox-row">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={draft.selection}
-                onChange={e =>
-                  setDraft({ ...draft, selection: e.target.checked })
-                }
-              />
-              <span>預設精選顯示（selection）</span>
-            </label>
-          </div>
-        </form>
-      )}
-
-      {/* Filter Pills + Search */}
-      <div className="filter-bar">
-        <div className="filter-pills">
-          <button
-            type="button"
-            className={`btn-chip ${
-              categoryFilter === "all" ? "btn-chip-active" : ""
-            }`}
-            onClick={() => setCategoryFilter("all")}
-          >
-            全部 ({items.length})
-          </button>
-          <button
-            type="button"
-            className={`btn-chip ${
-              categoryFilter === "Journal" ? "btn-chip-active" : ""
-            }`}
-            onClick={() => setCategoryFilter("Journal")}
-          >
-            Journal ({countByCat.Journal})
-          </button>
-          <button
-            type="button"
-            className={`btn-chip ${
-              categoryFilter === "Conference" ? "btn-chip-active" : ""
-            }`}
-            onClick={() => setCategoryFilter("Conference")}
-          >
-            Conference ({countByCat.Conference})
-          </button>
-          <button
-            type="button"
-            className={`btn-chip ${
-              categoryFilter === "Demo" ? "btn-chip-active" : ""
-            }`}
-            onClick={() => setCategoryFilter("Demo")}
-          >
-            Demo ({countByCat.Demo})
-          </button>
-          {countByCat.uncategorized > 0 && (
-            <button
-              type="button"
-              className={`btn-chip ${
-                categoryFilter === "uncategorized" ? "btn-chip-active" : ""
-              }`}
-              onClick={() => setCategoryFilter("uncategorized")}
-            >
-              未分類 ({countByCat.uncategorized})
-            </button>
-          )}
-        </div>
-
-        <input
-          type="search"
-          className="input search-compact"
-          value={search}
-          placeholder="搜尋論文標題、作者、會議或年份…"
-          onChange={e => setSearch(e.target.value)}
-        />
-      </div>
-
-      {/* Publications List */}
-      <div className="item-list">
-        {filtered.map(item => {
-          const globalIdx = items.findIndex(i => i.id === item.id)
-          return (
-            <div key={item.id} className="item-card">
-              <div className="item-main">
-                <div className="item-title-row">
-                  <span className="order-pill">#{globalIdx + 1}</span>
-                  <strong>{item.title}</strong>
-                  {item.selection && (
-                    <span className="badge badge-ok">精選</span>
-                  )}
-                  {item.award && (
-                    <span className="badge badge-warn">{item.award}</span>
-                  )}
-                </div>
-                <p className="item-meta">
-                  {item.proceedings || "未填會議/期刊"}
-                  {item.published ? ` · ${item.published}` : ""} · {item.authors}
-                </p>
-              </div>
-
-              <div className="row-actions">
+            <div className="form-grid-2">
+              <div className="field-group">
+                <label className="field-label">發表分類（venueType）</label>
                 <select
-                  className="input input-compact venue-quick-select"
-                  aria-label="快速設定發表分類"
-                  value={item.venueType || ""}
-                  disabled={patchingId === item.id}
+                  className="input"
+                  value={draft.venueType || ""}
                   onChange={e =>
-                    void handleQuickVenueChange(item, e.target.value)
+                    setDraft({
+                      ...draft,
+                      venueType: (e.target.value ||
+                        null) as PublicationVenueType | null,
+                    })
                   }
                 >
                   <option value="">未分類</option>
@@ -994,43 +989,93 @@ export function PublicationsEditor() {
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  title="上移"
-                  disabled={globalIdx === 0}
-                  onClick={() => void handleMoveById(item.id, -1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  title="下移"
-                  disabled={globalIdx === items.length - 1}
-                  onClick={() => void handleMoveById(item.id, 1)}
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => startEdit(item)}
-                >
-                  編輯
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger-outline btn-sm"
-                  onClick={() => void handleDelete(item)}
-                >
-                  刪除
-                </button>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">會議 / 期刊（proceedings）</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="例如 ACM SIGGRAPH 2020 Posters"
+                  value={draft.proceedings || ""}
+                  onChange={e =>
+                    setDraft({ ...draft, proceedings: e.target.value || null })
+                  }
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">
+                  發表年份 / 日期（published）
+                </label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="例如 2020/8/7 或 2020"
+                  value={draft.published || ""}
+                  onChange={e =>
+                    setDraft({ ...draft, published: e.target.value || null })
+                  }
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">得獎名稱（award，選填）</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="例如 Best Demo Award"
+                  value={draft.award || ""}
+                  onChange={e =>
+                    setDraft({ ...draft, award: e.target.value || null })
+                  }
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">
+                  論文連結（dwlink，留空前台會顯示 Accepted）
+                </label>
+                <input
+                  type="url"
+                  className="input"
+                  value={draft.dwlink || ""}
+                  onChange={e =>
+                    setDraft({ ...draft, dwlink: e.target.value || null })
+                  }
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">
+                  影片連結（videolink，選填）
+                </label>
+                <input
+                  type="url"
+                  className="input"
+                  value={draft.videolink || ""}
+                  onChange={e =>
+                    setDraft({ ...draft, videolink: e.target.value || null })
+                  }
+                />
               </div>
             </div>
-          )
-        })}
-      </div>
+
+            <div className="checkbox-row">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={draft.selection}
+                  onChange={e =>
+                    setDraft({ ...draft, selection: e.target.checked })
+                  }
+                />
+                <span>預設精選顯示（selection）</span>
+              </label>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   )
 }

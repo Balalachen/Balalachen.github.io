@@ -5,9 +5,14 @@ import {
   saveProject,
   updateCollectionOrder,
 } from "../../lib/cmsApi"
+import { reorderById, useDragReorder } from "../../hooks/useDragReorder"
 import type { ProjectItem } from "../../types/portfolio"
+import { IconGrip } from "../Icons"
 import { ImagePicker } from "../ImagePicker"
+import { Modal } from "../Modal"
 import { StringListInput } from "../StringListInput"
+
+const PROJECT_FORM_ID = "project-editor-form"
 
 function createEmptyProject(order: number): Omit<ProjectItem, "id"> {
   return {
@@ -54,6 +59,38 @@ export function ProjectsEditor() {
   useEffect(() => {
     void load()
   }, [])
+
+  const drag = useDragReorder(async (dragId, targetId, position) => {
+    const reordered = reorderById(
+      items,
+      it => it.id,
+      dragId,
+      targetId,
+      position
+    )
+    if (!reordered) return
+    const withOrder = reordered.map((it, idx) => ({ ...it, order: idx }))
+    setItems(withOrder)
+    setNotice(null)
+    try {
+      await updateCollectionOrder(
+        "projects",
+        withOrder.map(it => it.id)
+      )
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "更新排序失敗",
+      })
+      await load()
+    }
+  })
+
+  function closeModal() {
+    if (saving) return
+    setEditingId(null)
+    setDraft(null)
+  }
 
   function startNew() {
     setEditingId("NEW")
@@ -110,30 +147,6 @@ export function ProjectsEditor() {
     }
   }
 
-  async function handleMove(index: number, delta: number) {
-    const target = index + delta
-    if (target < 0 || target >= items.length) return
-    const reordered = [...items]
-    ;[reordered[index], reordered[target]] = [
-      reordered[target],
-      reordered[index],
-    ]
-    const withOrder = reordered.map((it, idx) => ({ ...it, order: idx }))
-    setItems(withOrder)
-    try {
-      await updateCollectionOrder(
-        "projects",
-        withOrder.map(it => it.id)
-      )
-    } catch (err) {
-      setNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : "更新排序失敗",
-      })
-      await load()
-    }
-  }
-
   if (loading) return <p className="hint">載入專案列表中…</p>
 
   return (
@@ -142,7 +155,7 @@ export function ProjectsEditor() {
         <div>
           <h2>作品集專案（Projects · {items.length}）</h2>
           <p className="hint">
-            勾選精選（selection）的專案會在首頁預設顯示，其餘可展開查看
+            按住左側拖曳手把即可拖放調整順序；勾選精選的專案會在首頁預設顯示
           </p>
         </div>
         <button
@@ -164,188 +177,197 @@ export function ProjectsEditor() {
         </div>
       )}
 
-      {draft && (
-        <form className="panel editor-form" onSubmit={handleSave}>
-          <div className="section-header">
-            <h3>{editingId === "NEW" ? "新增專案" : `編輯：${draft.name}`}</h3>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setEditingId(null)
-                  setDraft(null)
-                }}
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={saving}
-              >
-                {saving ? "儲存中…" : "儲存專案"}
-              </button>
+      <div className="item-list">
+        {items.map((item, idx) => {
+          const rowDrag = drag.getRowProps(item.id)
+          return (
+            <div
+              key={item.id}
+              draggable={rowDrag.draggable}
+              onDragStart={rowDrag.onDragStart}
+              onDragOver={rowDrag.onDragOver}
+              onDragLeave={rowDrag.onDragLeave}
+              onDrop={rowDrag.onDrop}
+              onDragEnd={rowDrag.onDragEnd}
+              className={`item-card ${rowDrag.className}`}
+            >
+              <span {...drag.getHandleProps(item.id)}>
+                <IconGrip />
+              </span>
+
+              <div className="item-main">
+                <div className="item-title-row">
+                  <span className="order-pill">#{idx + 1}</span>
+                  <strong>{item.name}</strong>
+                  {item.selection && (
+                    <span className="badge badge-ok">精選</span>
+                  )}
+                  {item.status && <span className="badge">{item.status}</span>}
+                </div>
+                <p className="item-meta">
+                  {item.position || "未填角色"}
+                  {item.image ? ` · 圖片: ${item.image}` : " · 無封面圖"}
+                  {item.tags.length > 0 ? ` · ${item.tags.join(", ")}` : ""}
+                </p>
+              </div>
+
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => startEdit(item)}
+                >
+                  編輯
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger-outline btn-sm"
+                  onClick={() => void handleDelete(item)}
+                >
+                  刪除
+                </button>
+              </div>
             </div>
+          )
+        })}
+      </div>
+
+      <Modal
+        open={Boolean(draft)}
+        size="lg"
+        title={
+          editingId === "NEW" ? "新增專案" : `編輯專案：${draft?.name || ""}`
+        }
+        subtitle="儲存後會即時寫入 Firestore，點選左側「發布網站」即可更新公開網頁"
+        onClose={closeModal}
+        footer={
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={saving}
+              onClick={closeModal}
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              form={PROJECT_FORM_ID}
+              className="btn btn-primary btn-sm"
+              disabled={saving}
+            >
+              {saving ? "儲存中…" : "儲存專案"}
+            </button>
           </div>
-
-          <div className="form-grid-2">
-            <div className="field-group">
-              <label className="field-label">專案名稱（name）*</label>
-              <input
-                type="text"
-                className="input"
-                required
-                value={draft.name}
-                onChange={e => setDraft({ ...draft, name: e.target.value })}
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">擔任角色（position）</label>
-              <input
-                type="text"
-                className="input"
-                value={draft.position || ""}
-                onChange={e =>
-                  setDraft({ ...draft, position: e.target.value || null })
-                }
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">狀態標籤（status）</label>
-              <input
-                type="text"
-                className="input"
-                placeholder="例如 Published / live"
-                value={draft.status || ""}
-                onChange={e =>
-                  setDraft({ ...draft, status: e.target.value || null })
-                }
-              />
-            </div>
-
-            <div className="field-group checkbox-align">
-              <label className="checkbox-label">
+        }
+      >
+        {draft && (
+          <form
+            id={PROJECT_FORM_ID}
+            className="editor-form"
+            onSubmit={handleSave}
+          >
+            <div className="form-grid-2">
+              <div className="field-group">
+                <label className="field-label">專案名稱（name）*</label>
                 <input
-                  type="checkbox"
-                  checked={draft.selection}
+                  type="text"
+                  className="input"
+                  required
+                  value={draft.name}
+                  onChange={e => setDraft({ ...draft, name: e.target.value })}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">擔任角色（position）</label>
+                <input
+                  type="text"
+                  className="input"
+                  value={draft.position || ""}
                   onChange={e =>
-                    setDraft({ ...draft, selection: e.target.checked })
+                    setDraft({ ...draft, position: e.target.value || null })
                   }
                 />
-                <span>預設精選展開顯示（selection）</span>
-              </label>
-            </div>
-          </div>
-
-          <div className="field-group">
-            <label className="field-label">專案介紹（description）</label>
-            <textarea
-              className="textarea"
-              rows={4}
-              value={draft.description}
-              onChange={e =>
-                setDraft({ ...draft, description: e.target.value })
-              }
-            />
-          </div>
-
-          <ImagePicker
-            label="封面圖片（image）"
-            value={draft.image}
-            onChange={nextPath => setDraft({ ...draft, image: nextPath })}
-          />
-
-          <StringListInput
-            label="技術標籤（tags）"
-            values={draft.tags}
-            placeholder="例如 Unity URP"
-            onChange={tags => setDraft({ ...draft, tags })}
-          />
-
-          <StringListInput
-            label="得獎紀錄（awards）"
-            values={draft.awards}
-            placeholder="點左側 🏆 可切換 [a] 首獎獎盃圖示，內文可用 | 分隔"
-            helperText="以 [a] 開頭會顯示冠軍獎盃圖示，否則顯示月桂葉圖示。"
-            supportAwardPrefix
-            onChange={awards => setDraft({ ...draft, awards })}
-          />
-
-          <StringListInput
-            label="展覽 / 發表紀錄（exhibitions）"
-            values={draft.exhibitions}
-            placeholder="例如 2021 經典之美 — 故宮數位印象展"
-            onChange={exhibitions => setDraft({ ...draft, exhibitions })}
-          />
-
-          <StringListInput
-            label="相關連結（url）"
-            values={draft.url}
-            placeholder="https://...（系統會自動依網域辨識 YouTube / GitHub / Steam 等圖示）"
-            onChange={url => setDraft({ ...draft, url })}
-          />
-        </form>
-      )}
-
-      <div className="item-list">
-        {items.map((item, idx) => (
-          <div key={item.id} className="item-card">
-            <div className="item-main">
-              <div className="item-title-row">
-                <span className="order-pill">#{idx + 1}</span>
-                <strong>{item.name}</strong>
-                {item.selection && (
-                  <span className="badge badge-ok">精選</span>
-                )}
-                {item.status && <span className="badge">{item.status}</span>}
               </div>
-              <p className="item-meta">
-                {item.position || "未填角色"}
-                {item.image ? ` · 圖片: ${item.image}` : " · 無封面圖"}
-                {item.tags.length > 0 ? ` · ${item.tags.join(", ")}` : ""}
-              </p>
+
+              <div className="field-group">
+                <label className="field-label">狀態標籤（status）</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="例如 Published / live"
+                  value={draft.status || ""}
+                  onChange={e =>
+                    setDraft({ ...draft, status: e.target.value || null })
+                  }
+                />
+              </div>
+
+              <div className="field-group checkbox-align">
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={draft.selection}
+                    onChange={e =>
+                      setDraft({ ...draft, selection: e.target.checked })
+                    }
+                  />
+                  <span>預設精選展開顯示（selection）</span>
+                </label>
+              </div>
             </div>
 
-            <div className="row-actions">
-              <button
-                type="button"
-                className="btn-icon"
-                title="上移"
-                disabled={idx === 0}
-                onClick={() => void handleMove(idx, -1)}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="btn-icon"
-                title="下移"
-                disabled={idx === items.length - 1}
-                onClick={() => void handleMove(idx, 1)}
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => startEdit(item)}
-              >
-                編輯
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger-outline btn-sm"
-                onClick={() => void handleDelete(item)}
-              >
-                刪除
-              </button>
+            <div className="field-group">
+              <label className="field-label">專案介紹（description）</label>
+              <textarea
+                className="textarea"
+                rows={4}
+                value={draft.description}
+                onChange={e =>
+                  setDraft({ ...draft, description: e.target.value })
+                }
+              />
             </div>
-          </div>
-        ))}
-      </div>
+
+            <ImagePicker
+              label="封面圖片（image）"
+              value={draft.image}
+              onChange={nextPath => setDraft({ ...draft, image: nextPath })}
+            />
+
+            <StringListInput
+              label="技術標籤（tags）"
+              values={draft.tags}
+              placeholder="例如 Unity URP"
+              onChange={tags => setDraft({ ...draft, tags })}
+            />
+
+            <StringListInput
+              label="得獎紀錄（awards）"
+              values={draft.awards}
+              placeholder="點左側 🏆 可切換 [a] 首獎獎盃圖示，內文可用 | 分隔"
+              helperText="以 [a] 開頭會顯示冠軍獎盃圖示，否則顯示月桂葉圖示。"
+              supportAwardPrefix
+              onChange={awards => setDraft({ ...draft, awards })}
+            />
+
+            <StringListInput
+              label="展覽 / 發表紀錄（exhibitions）"
+              values={draft.exhibitions}
+              placeholder="例如 2021 經典之美 — 故宮數位印象展"
+              onChange={exhibitions => setDraft({ ...draft, exhibitions })}
+            />
+
+            <StringListInput
+              label="相關連結（url）"
+              values={draft.url}
+              placeholder="https://...（系統會自動依網域辨識 YouTube / GitHub / Steam 等圖示）"
+              onChange={url => setDraft({ ...draft, url })}
+            />
+          </form>
+        )}
+      </Modal>
     </div>
   )
 }
