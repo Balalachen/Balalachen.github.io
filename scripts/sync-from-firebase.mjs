@@ -220,6 +220,7 @@ async function main() {
     authors: strOrNull(d.authors) || "",
     proceedings: strOrNull(d.proceedings),
     published: strOrNull(d.published),
+    venueType: strOrNull(d.venueType),
     award: strOrNull(d.award),
     dwlink: strOrNull(d.dwlink),
     videolink: strOrNull(d.videolink),

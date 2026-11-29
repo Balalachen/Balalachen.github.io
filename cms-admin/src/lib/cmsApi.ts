@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   writeBatch,
 } from "firebase/firestore"
 import {
@@ -18,10 +19,15 @@ import {
   uploadBytes,
 } from "firebase/storage"
 import { db, storage } from "./firebase"
+import {
+  computeMergedPublicationPayload,
+  type PlannedImportItem,
+} from "./citationParser"
 import type {
   ProfileData,
   ProjectItem,
   PublicationItem,
+  PublicationVenueType,
   SocialItem,
   StorageImageEntry,
   WorkHistoryItem,
@@ -251,6 +257,7 @@ export async function fetchPublications(): Promise<PublicationItem[]> {
       authors: String(d.authors || ""),
       proceedings: strOrNull(d.proceedings),
       published: strOrNull(d.published),
+      venueType: (strOrNull(d.venueType) as PublicationVenueType | null) || null,
       selection: Boolean(d.selection),
       award: strOrNull(d.award),
       dwlink: strOrNull(d.dwlink),
@@ -270,6 +277,7 @@ export async function savePublication(
     authors: item.authors.trim(),
     proceedings: strOrNull(item.proceedings),
     published: strOrNull(item.published),
+    venueType: strOrNull(item.venueType),
     selection: Boolean(item.selection),
     award: strOrNull(item.award),
     dwlink: strOrNull(item.dwlink),
@@ -282,6 +290,87 @@ export async function savePublication(
   }
   const refDoc = await addDoc(collection(firestore, "publications"), payload)
   return refDoc.id
+}
+
+export async function patchPublicationVenueType(
+  docId: string,
+  venueType: PublicationVenueType | null
+): Promise<void> {
+  const firestore = requireDb()
+  await updateDoc(doc(firestore, "publications", docId), {
+    venueType: strOrNull(venueType),
+    updatedAt: serverTimestamp(),
+  })
+}
+
+export async function applyPublicationImportPlan(
+  planItems: PlannedImportItem[],
+  existingList: PublicationItem[],
+  insertPosition: "top" | "bottom" = "top"
+): Promise<{ created: number; updated: number; skipped: number }> {
+  const firestore = requireDb()
+  const batch = writeBatch(firestore)
+  const pubCol = collection(firestore, "publications")
+
+  const newEntries: Array<Omit<PublicationItem, "id">> = []
+  const updatesById = new Map<string, Omit<PublicationItem, "id">>()
+  let skipped = 0
+
+  for (const planItem of planItems) {
+    const payload = computeMergedPublicationPayload(planItem)
+    if (!payload) {
+      skipped++
+      continue
+    }
+    if (planItem.matchedExisting && planItem.action !== "create") {
+      updatesById.set(planItem.matchedExisting.id, payload)
+    } else {
+      newEntries.push(payload)
+    }
+  }
+
+  const shift = insertPosition === "top" ? newEntries.length : 0
+
+  // Shift or update existing documents
+  existingList.forEach((ex, idx) => {
+    const updatedPayload = updatesById.get(ex.id)
+    const nextOrder = idx + shift
+    const docRef = doc(firestore, "publications", ex.id)
+
+    if (updatedPayload) {
+      batch.set(docRef, {
+        ...updatedPayload,
+        order: nextOrder,
+        updatedAt: serverTimestamp(),
+      })
+    } else if (shift > 0) {
+      batch.update(docRef, {
+        order: nextOrder,
+        updatedAt: serverTimestamp(),
+      })
+    }
+  })
+
+  // Create new documents
+  const startOrder = insertPosition === "top" ? 0 : existingList.length
+  newEntries.forEach((entry, idx) => {
+    const newRef = doc(pubCol)
+    batch.set(newRef, {
+      ...entry,
+      order: startOrder + idx,
+      updatedAt: serverTimestamp(),
+    })
+  })
+
+  if (newEntries.length > 0 || updatesById.size > 0) {
+    await batch.commit()
+  }
+
+  return {
+    created: newEntries.length,
+    updated: updatesById.size,
+    skipped,
+  }
 }
 
 export async function deleteCollectionDoc(

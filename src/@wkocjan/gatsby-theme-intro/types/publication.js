@@ -6,6 +6,7 @@ export const PublicationType = {
     authors: string.isRequired,
     proceedings: string,
     published: string,
+    venueType: string,
     selection: bool,
     award: string,
     dwlink: string,
@@ -18,6 +19,7 @@ export const query = graphql`
         authors
         proceedings
         published
+        venueType
         selection
         award
         dwlink

@@ -199,6 +199,7 @@ function normalizePublications(raw) {
         authors: strOrNull(item.authors) || "",
         proceedings: strOrNull(item.proceedings),
         published: strOrNull(item.published),
+        venueType: strOrNull(item.venueType),
         selection: Boolean(item.selection),
         award: strOrNull(item.award),
         dwlink: strOrNull(item.dwlink),

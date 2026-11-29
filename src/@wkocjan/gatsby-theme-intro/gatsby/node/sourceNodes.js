@@ -33,6 +33,7 @@ module.exports = ({ actions }) => {
       authors: String!
       proceedings: String
       published: String
+      venueType: String
       selection: Boolean!
       award: String
       dwlink: String

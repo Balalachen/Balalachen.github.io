@@ -86,6 +86,44 @@ export interface ProjectItem {
   exhibitions: string[]
 }
 
+export type PublicationVenueType =
+  | "Journal"
+  | "Conference (Oral)"
+  | "Conference (Poster)"
+  | "Demo"
+
+export type PublicationMainCategory = "Journal" | "Conference" | "Demo"
+
+export const PUBLICATION_VENUE_OPTIONS: Array<{
+  value: PublicationVenueType
+  label: string
+  category: PublicationMainCategory
+}> = [
+  { value: "Journal", label: "Journal", category: "Journal" },
+  {
+    value: "Conference (Oral)",
+    label: "Conference (Oral)",
+    category: "Conference",
+  },
+  {
+    value: "Conference (Poster)",
+    label: "Conference (Poster)",
+    category: "Conference",
+  },
+  { value: "Demo", label: "Demo", category: "Demo" },
+]
+
+export function getPublicationMainCategory(
+  venueType: string | null | undefined
+): PublicationMainCategory | null {
+  if (!venueType) return null
+  const normalized = venueType.trim().toLowerCase()
+  if (normalized === "journal") return "Journal"
+  if (normalized.startsWith("conference")) return "Conference"
+  if (normalized === "demo") return "Demo"
+  return null
+}
+
 export interface PublicationItem {
   id: string
   order: number
@@ -93,6 +131,7 @@ export interface PublicationItem {
   authors: string
   proceedings: string | null
   published: string | null
+  venueType: PublicationVenueType | null
   selection: boolean
   award: string | null
   dwlink: string | null
