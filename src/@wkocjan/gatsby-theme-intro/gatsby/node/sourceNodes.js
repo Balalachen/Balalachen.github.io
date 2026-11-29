@@ -1,5 +1,20 @@
 module.exports = ({ actions }) => {
   actions.createTypes(`
+    type SiteSiteMetadata {
+      formspreeEndpoint: String
+    }
+
+    type ProfileYamlBudget {
+      currency: String
+      default: Int
+      max: Int
+      min: Int
+    }
+
+    type ProfileYaml implements Node {
+      budget: ProfileYamlBudget
+    }
+
     type WorkHistoryModYaml implements Node {
       id: ID!
       company: String!
@@ -27,7 +42,7 @@ module.exports = ({ actions }) => {
       exhibitions: [String]
     }
 
-    type PublicationsYaml implements Node{
+    type PublicationsYaml implements Node {
       id: ID!
       title: String!
       authors: String!
@@ -39,6 +54,5 @@ module.exports = ({ actions }) => {
       dwlink: String
       videolink: String
     }
-    
   `)
 }
