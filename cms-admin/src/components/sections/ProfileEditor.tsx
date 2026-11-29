@@ -218,68 +218,6 @@ export function ProfileEditor() {
           onChange={tools => setForm({ ...form, tools })}
         />
       </div>
-
-      <div className="panel">
-        <h3>聯絡表單預算滑桿設定（budget）</h3>
-        <div className="form-grid-4">
-          <div className="field-group">
-            <label className="field-label">幣別符號</label>
-            <input
-              type="text"
-              className="input"
-              value={form.budget.currency}
-              onChange={e =>
-                setForm({
-                  ...form,
-                  budget: { ...form.budget, currency: e.target.value },
-                })
-              }
-            />
-          </div>
-          <div className="field-group">
-            <label className="field-label">Min</label>
-            <input
-              type="number"
-              className="input"
-              value={form.budget.min}
-              onChange={e =>
-                setForm({
-                  ...form,
-                  budget: { ...form.budget, min: Number(e.target.value) },
-                })
-              }
-            />
-          </div>
-          <div className="field-group">
-            <label className="field-label">Max</label>
-            <input
-              type="number"
-              className="input"
-              value={form.budget.max}
-              onChange={e =>
-                setForm({
-                  ...form,
-                  budget: { ...form.budget, max: Number(e.target.value) },
-                })
-              }
-            />
-          </div>
-          <div className="field-group">
-            <label className="field-label">Default</label>
-            <input
-              type="number"
-              className="input"
-              value={form.budget.default}
-              onChange={e =>
-                setForm({
-                  ...form,
-                  budget: { ...form.budget, default: Number(e.target.value) },
-                })
-              }
-            />
-          </div>
-        </div>
-      </div>
     </form>
   )
 }

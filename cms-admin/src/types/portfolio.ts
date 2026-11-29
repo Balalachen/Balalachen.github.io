@@ -1,10 +1,3 @@
-export interface BudgetConfig {
-  currency: string
-  min: number
-  max: number
-  default: number
-}
-
 export interface ProfileData {
   initials: string
   name: string
@@ -20,7 +13,6 @@ export interface ProfileData {
   about: string
   skills: string[]
   tools: string[]
-  budget: BudgetConfig
 }
 
 export const SOCIAL_PLATFORMS = [

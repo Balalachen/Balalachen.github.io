@@ -13,23 +13,25 @@ const IndexPage = ({ data }) => {
   const { history, profile, projects, site, social, publications } = data
 
   return (
-    <div className="antialiased bg-back dark:bg-back-dark leading-normal font-text text-front transition-colors duration-500">
+    <div className="min-h-screen flex flex-col antialiased bg-back dark:bg-back-dark leading-normal font-text text-front transition-colors duration-500">
       <SEO />
-        <StructuredData profile={profile} social={social.nodes} />
+      <StructuredData profile={profile} social={social.nodes} />
       <CustomFonts />
 
-      <Header initials={profile.initials} />
+      <Header initials={profile.initials} activePage="profile" />
 
-      <div className="md:max-w-screen-sm lg:max-w-screen-xl mx-auto px-4 flex flex-wrap pt-4 my-8">
-        
-        <Sidebar profile={profile} social={social.nodes} history={history.nodes} />
+      <div className="w-full md:max-w-screen-sm lg:max-w-screen-xl mx-auto px-4 flex flex-wrap pt-4 my-8 flex-grow">
+        <Sidebar
+          profile={profile}
+          social={social.nodes}
+          history={history.nodes}
+        />
 
         <MainContent
           history={history.nodes}
           profile={profile}
           projects={projects.nodes}
           publications={publications.nodes}
-          formspreeEndpoint={site.siteMetadata.formspreeEndpoint}
         />
       </div>
 
@@ -48,7 +50,6 @@ export const query = graphql`
     site {
       siteMetadata {
         showThemeLogo
-        formspreeEndpoint
       }
     }
     profile: profileYaml {

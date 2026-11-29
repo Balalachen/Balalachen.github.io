@@ -26,7 +26,7 @@ export const query = graphql`
     tags
     image {
       childImageSharp {
-        gatsbyImageData(width: 640, quality: 85)
+        gatsbyImageData(width: 800, quality: 85)
       }
     }
     url

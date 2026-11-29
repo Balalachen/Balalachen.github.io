@@ -104,7 +104,6 @@ function normalizeProfile(raw) {
   if (!item || typeof item !== "object") {
     throw new Error("profile.yaml 格式無效")
   }
-  const budget = item.budget || {}
   return {
     initials: strOrNull(item.initials) || "",
     name: strOrNull(item.name) || "",
@@ -120,12 +119,6 @@ function normalizeProfile(raw) {
     about: typeof item.about === "string" ? item.about.trimEnd() : "",
     skills: strArray(item.skills),
     tools: strArray(item.tools),
-    budget: {
-      currency: strOrNull(budget.currency) || "$",
-      min: Number(budget.min ?? 0),
-      max: Number(budget.max ?? 0),
-      default: Number(budget.default ?? 0),
-    },
   }
 }
 

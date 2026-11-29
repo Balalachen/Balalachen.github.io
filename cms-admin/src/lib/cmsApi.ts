@@ -59,7 +59,6 @@ export async function fetchProfile(): Promise<ProfileData> {
   const firestore = requireDb()
   const snap = await getDoc(doc(firestore, "siteConfig", "profile"))
   const d = snap.exists() ? snap.data() : {}
-  const budget = (d.budget as Record<string, unknown>) || {}
   return {
     initials: String(d.initials || ""),
     name: String(d.name || ""),
@@ -75,12 +74,6 @@ export async function fetchProfile(): Promise<ProfileData> {
     about: typeof d.about === "string" ? d.about : "",
     skills: strArray(d.skills),
     tools: strArray(d.tools),
-    budget: {
-      currency: String(budget.currency || "$"),
-      min: Number(budget.min ?? 0),
-      max: Number(budget.max ?? 0),
-      default: Number(budget.default ?? 0),
-    },
   }
 }
 
@@ -101,12 +94,6 @@ export async function saveProfile(data: ProfileData): Promise<void> {
     about: data.about,
     skills: data.skills.map(s => s.trim()).filter(Boolean),
     tools: data.tools.map(t => t.trim()).filter(Boolean),
-    budget: {
-      currency: data.budget.currency.trim() || "$",
-      min: Number(data.budget.min) || 0,
-      max: Number(data.budget.max) || 0,
-      default: Number(data.budget.default) || 0,
-    },
     updatedAt: serverTimestamp(),
   })
 }

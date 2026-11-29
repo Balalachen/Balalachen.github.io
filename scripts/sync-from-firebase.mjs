@@ -155,7 +155,6 @@ async function main() {
     ])
 
   const profileImage = normalizeImagePath(rawProfile.image)
-  const budget = rawProfile.budget || {}
 
   // gatsby-transformer-yaml 預期 profile.yaml 為單元素陣列
   const profileYamlData = [
@@ -175,12 +174,6 @@ async function main() {
       about: typeof rawProfile.about === "string" ? rawProfile.about : "",
       skills: strArray(rawProfile.skills),
       tools: strArray(rawProfile.tools),
-      budget: {
-        currency: strOrNull(budget.currency) || "$",
-        min: Number(budget.min ?? 0),
-        max: Number(budget.max ?? 0),
-        default: Number(budget.default ?? 0),
-      },
     },
   ]
 

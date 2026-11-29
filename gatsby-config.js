@@ -3,7 +3,6 @@ module.exports = {
     description: "Personal page of Bala Chen",
     locale: "zh-TW",
     title: "Bala Chen",
-    formspreeEndpoint: "https://formspree.io/f/{your-id}",
   },
   pathPrefix: '',
   plugins: [
