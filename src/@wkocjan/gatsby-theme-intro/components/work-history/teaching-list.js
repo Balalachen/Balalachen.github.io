@@ -6,6 +6,31 @@ const ROLE_TABS = ["All", "Lecturer", "Industry Mentor", "Guest Lecturer"]
 const MAX_VISIBLE_COURSES_DEFAULT = 3
 const COURSE_COLLAPSE_THRESHOLD = 4
 
+const ROLE_THEME = {
+  Lecturer: {
+    border: "border-lead dark:border-lead-dark",
+    text: "text-lead dark:text-lead-dark",
+    activeTab:
+      "bg-lead dark:bg-lead-dark text-lead-text dark:text-lead-text-dark",
+  },
+  "Industry Mentor": {
+    border: "border-skill-2 dark:border-skill-2-dark",
+    text: "text-skill-2 dark:text-skill-2-dark",
+    activeTab:
+      "bg-skill-2 dark:bg-skill-2-dark text-lead-text dark:text-lead-text-dark",
+  },
+  "Guest Lecturer": {
+    border: "border-skill-3 dark:border-skill-3-dark",
+    text: "text-skill-3 dark:text-skill-3-dark",
+    activeTab:
+      "bg-skill-3 dark:bg-skill-3-dark text-lead-text dark:text-lead-text-dark",
+  },
+}
+
+function getRoleTheme(role) {
+  return ROLE_THEME[role] || ROLE_THEME.Lecturer
+}
+
 function CourseRow({
   course,
   showDepartment,
@@ -16,55 +41,55 @@ function CourseRow({
 }) {
   const summary = formatTermsSummary(course.terms)
   const showCourseLink = Boolean(course.url && course.url !== schoolUrl)
+  const roleTheme = getRoleTheme(course.role)
 
   return (
-    <div className="border-t border-line dark:border-line-dark">
+    <div
+      className={`my-1.5 pl-2.5 border-l-2 transition-colors duration-300 ${roleTheme.border}`}
+    >
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={isExpanded}
-        className="w-full text-left py-2 px-2 flex flex-col sm:flex-row sm:items-baseline justify-between hover:opacity-80 transition-opacity duration-150 focus:outline-none"
+        title={isExpanded ? "Collapse term details" : "Expand term details"}
+        className="w-full text-left py-0.5 flex flex-col sm:flex-row sm:items-baseline justify-between hover:opacity-75 transition-opacity duration-150 focus:outline-none"
       >
         <div className="flex flex-row flex-wrap items-baseline pr-2">
-          <span
-            className="inline-block w-3 mr-1.5 text-xs text-lead dark:text-lead-dark select-none"
-            aria-hidden="true"
-          >
-            {isExpanded ? "▾" : "▸"}
+          <span className="text-sm font-normal leading-snug">
+            {course.courseName}
           </span>
-          <span className="text-sm font-normal">{course.courseName}</span>
           {showRole && course.role && (
-            <span className="text-xs font-normal text-lead dark:text-lead-dark ml-2">
+            <span className={`text-xs font-normal ml-2 ${roleTheme.text}`}>
               {course.role}
             </span>
           )}
           {showDepartment && course.department && (
             <span className="text-xs font-light opacity-60 ml-2">
-              · {course.department}
+              {course.department}
             </span>
           )}
         </div>
 
         {summary && (
-          <span className="text-xs font-light opacity-60 ml-4 sm:ml-auto mt-0.5 sm:mt-0 whitespace-nowrap">
+          <span className="text-xs font-light opacity-60 sm:ml-auto mt-0.5 sm:mt-0 whitespace-nowrap">
             {summary}
           </span>
         )}
       </button>
 
       {isExpanded && (
-        <div className="pl-6 pr-2 pb-2.5 pt-0.5">
+        <div className="pt-1 pb-0.5">
           {course.terms && course.terms.length > 0 && (
-            <div className="flex flex-row flex-wrap items-center">
+            <ul className="flex flex-row flex-wrap items-center">
               {course.terms.map(term => (
-                <span
+                <li
                   key={term}
-                  className="inline-block text-xs font-light px-2 py-0.5 mr-1.5 mb-1 rounded border border-line dark:border-line-dark opacity-80"
+                  className="inline-block pl-1.5 mr-2.5 mb-0.5 font-light text-xs border-l-2 border-line dark:border-line-dark opacity-75"
                 >
                   {term}
-                </span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
 
           {course.notes && (
@@ -76,7 +101,7 @@ function CourseRow({
               href={course.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-block text-xs text-lead dark:text-lead-dark underline mt-1 hover:opacity-75 transition-opacity duration-150"
+              className={`inline-block text-xs underline mt-1 hover:opacity-75 transition-opacity duration-150 ${roleTheme.text}`}
             >
               Course / Department Link →
             </a>
@@ -106,6 +131,9 @@ function SchoolCard({ school }) {
   const hiddenCount = school.courses.length - visibleCourses.length
   const showDeptPerCourse = !school.singleDepartment
   const showRolePerCourse = !school.singleRole
+  const singleRoleTheme = school.singleRole
+    ? getRoleTheme(school.singleRole)
+    : null
 
   function toggleCourse(courseKey) {
     setExpandedCourseKeys(prev => ({
@@ -123,9 +151,9 @@ function SchoolCard({ school }) {
       : ""
 
   return (
-    <div className="mb-3 text-front dark:text-front-dark transition-colors duration-500">
-      <div className="p-4 border-t-4 border-line bg-back-light dark:border-line-dark dark:bg-back-light-dark transition-colors duration-500">
-        <div className="flex flex-col pb-2">
+    <div className="mb-2 text-front dark:text-front-dark transition-colors duration-500">
+      <div className="px-4 py-3 border-t-4 border-line bg-back-light dark:border-line-dark dark:bg-back-light-dark transition-colors duration-500">
+        <div className="flex flex-col pb-1">
           <div className="flex flex-row flex-wrap items-baseline">
             <div className="mx-2">
               {school.url ? (
@@ -155,13 +183,15 @@ function SchoolCard({ school }) {
                   {school.singleDepartment}
                 </span>
               )}
-              {school.singleRole && (
+              {school.singleRole && singleRoleTheme && (
                 <span
-                  className={`text-lead dark:text-lead-dark font-normal ${
+                  className={`font-normal ${singleRoleTheme.text} ${
                     school.singleDepartment ? "ml-2" : ""
                   }`}
                 >
-                  {school.singleDepartment ? `· ${school.singleRole}` : school.singleRole}
+                  {school.singleDepartment
+                    ? `· ${school.singleRole}`
+                    : school.singleRole}
                 </span>
               )}
             </div>
@@ -172,7 +202,7 @@ function SchoolCard({ school }) {
           </div>
         </div>
 
-        <div className="mx-1 mt-1">
+        <div className="mx-2 mt-1">
           {visibleCourses.map((course, idx) => {
             const cKey = `${school.key}_${course.courseName}_${idx}`
             return (
@@ -190,7 +220,7 @@ function SchoolCard({ school }) {
         </div>
 
         {needsCourseLimit && (
-          <div className="mt-2 pt-1 flex flex-row justify-end">
+          <div className="mt-1.5 flex flex-row justify-end">
             <button
               type="button"
               onClick={() => setShowAllCourses(v => !v)}
@@ -267,18 +297,31 @@ const TeachingList = ({ teaching }) => {
             const count = countForRole(role)
             if (role !== "All" && count === 0) return null
             const isActive = activeRole === role
+            const roleTheme = role === "All" ? null : getRoleTheme(role)
+            const activeClass = roleTheme
+              ? roleTheme.activeTab
+              : "bg-lead dark:bg-lead-dark text-lead-text dark:text-lead-text-dark"
+
             return (
               <button
                 key={role}
                 type="button"
                 onClick={() => setActiveRole(role)}
-                className={`text-xs font-header font-medium px-2.5 py-0.5 ml-1.5 mt-1 rounded transition-colors duration-200 ${
+                className={`inline-flex items-center text-xs font-header font-medium px-2.5 py-0.5 ml-1.5 mt-1 rounded transition-colors duration-200 ${
                   isActive
-                    ? "bg-lead dark:bg-lead-dark text-lead-text dark:text-lead-text-dark"
-                    : "border border-line dark:border-line-dark opacity-70 hover:opacity-100"
+                    ? activeClass
+                    : "border border-line dark:border-line-dark opacity-75 hover:opacity-100"
                 }`}
               >
-                {role} ({count})
+                {!isActive && roleTheme && (
+                  <span
+                    className={`inline-block h-2.5 mr-1.5 border-l-2 ${roleTheme.border}`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {role} ({count})
+                </span>
               </button>
             )
           })}
