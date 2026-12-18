@@ -1157,6 +1157,53 @@ code {
   max-width: 280px;
 }
 
+.filter-select {
+  width: auto;
+  max-width: 220px;
+}
+
+.term-year-input {
+  width: 110px;
+}
+
+.term-season-select {
+  width: 130px;
+}
+
+.term-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.term-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+}
+
+.term-chip-remove {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.term-chip-remove:hover {
+  color: var(--err-ink);
+}
+
 .venue-quick-select {
   width: 156px;
 }
@@ -1513,6 +1560,7 @@ code {
   }
 
   .search-compact,
+  .filter-select,
   .venue-quick-select {
     max-width: none;
     width: 100%;

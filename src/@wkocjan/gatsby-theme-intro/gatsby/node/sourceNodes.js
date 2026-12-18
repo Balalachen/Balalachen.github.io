@@ -15,6 +15,48 @@ module.exports = ({ actions }) => {
       budget: ProfileYamlBudget
     }
 
+    type ExperiencesYaml implements Node {
+      id: ID!
+      type: String!
+      organization: String!
+      department: String
+      role: String
+      startDate: String
+      endDate: String
+      url: String
+      showInTimeline: Boolean!
+      selection: Boolean!
+      highlights: [String]
+    }
+
+    type TeachingYaml implements Node {
+      id: ID!
+      institution: String!
+      institutionZh: String
+      department: String
+      courseName: String!
+      role: String!
+      terms: [String]
+      url: String
+      showInTimeline: Boolean!
+      selection: Boolean!
+      notes: String
+    }
+
+    type ActivitiesYaml implements Node {
+      id: ID!
+      title: String!
+      category: String!
+      host: String!
+      hostZh: String
+      department: String
+      date: String!
+      endDate: String
+      url: String
+      selection: Boolean!
+      notes: String
+    }
+
     type WorkHistoryModYaml implements Node {
       id: ID!
       company: String!

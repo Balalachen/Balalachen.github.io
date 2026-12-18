@@ -37,31 +37,163 @@ export interface SocialItem {
   url: string | null
 }
 
-export type WorkHistoryLabel = "all" | "summery" | "list" | "short"
+// ── Experience (Work & Education) ────────────────────────────────────────────
 
-export const WORK_LABEL_OPTIONS: Array<{
-  value: WorkHistoryLabel
+export type ExperienceType = "work" | "education"
+
+export const EXPERIENCE_TYPE_OPTIONS: Array<{
+  value: ExperienceType
   label: string
 }> = [
-  { value: "all", label: "all（側邊欄時間軸 + Experience 列表）" },
-  { value: "summery", label: "summery（僅側邊欄時間軸）" },
-  { value: "list", label: "list（僅 Experience 列表）" },
-  { value: "short", label: "short（Talk / Workshop 列表）" },
+  { value: "work", label: "Work（工作／顧問經歷）" },
+  { value: "education", label: "Education（學歷）" },
 ]
 
-export interface WorkHistoryItem {
+export interface ExperienceItem {
   id: string
   order: number
-  company: string
+  type: ExperienceType
+  organization: string
   department: string | null
-  position: string | null
-  fromtime: string | null
-  totime: string | null
+  role: string
+  startDate: string | null
+  endDate: string | null
   url: string | null
-  label: WorkHistoryLabel
+  showInTimeline: boolean
   selection: boolean
-  notes: string[]
+  highlights: string[]
 }
+
+// ── Teaching (Course-level records, auto-grouped by institution) ─────────────
+
+export type TeachingRole = "Lecturer" | "Industry Mentor" | "Guest Lecturer"
+
+export const TEACHING_ROLE_OPTIONS: Array<{
+  value: TeachingRole
+  label: string
+}> = [
+  { value: "Lecturer", label: "Lecturer（整學期講師）" },
+  { value: "Industry Mentor", label: "Industry Mentor（業師／協同教學）" },
+  { value: "Guest Lecturer", label: "Guest Lecturer（客座系列講師）" },
+]
+
+export const TEACHING_SEASON_OPTIONS = ["Spring", "Summer", "Fall"] as const
+export type TeachingSeason = (typeof TEACHING_SEASON_OPTIONS)[number]
+
+export interface TeachingItem {
+  id: string
+  order: number
+  institution: string
+  institutionZh: string | null
+  department: string | null
+  courseName: string
+  role: TeachingRole
+  terms: string[]
+  url: string | null
+  showInTimeline: boolean
+  selection: boolean
+  notes: string | null
+}
+
+function termRank(term: string): number {
+  const m = term.trim().match(/^(\d{4})(?:\s+(Spring|Summer|Fall))?$/i)
+  if (!m) return 0
+  const year = Number(m[1])
+  const season = (m[2] || "").toLowerCase()
+  const w = season === "fall" ? 3 : season === "summer" ? 2 : season === "spring" ? 1 : 0
+  return year * 10 + w
+}
+
+export function sortTeachingTermsDesc(terms: string[]): string[] {
+  const seen = new Set<string>()
+  const deduped: string[] = []
+  for (const raw of terms) {
+    const clean = raw.trim()
+    if (!clean || seen.has(clean.toLowerCase())) continue
+    seen.add(clean.toLowerCase())
+    deduped.push(clean)
+  }
+  return deduped.sort((a, b) => termRank(b) - termRank(a))
+}
+
+export function formatTeachingTermsSummary(terms: string[]): string {
+  const sorted = sortTeachingTermsDesc(terms)
+  if (sorted.length === 0) return "尚未填寫學期"
+  if (sorted.length === 1) return sorted[0]
+
+  const parsed = sorted
+    .map(t => {
+      const m = t.match(/^(\d{4})(?:\s+(Spring|Summer|Fall))?$/i)
+      if (!m) return null
+      return {
+        year: Number(m[1]),
+        season: m[2]
+          ? `${m[2][0].toUpperCase()}${m[2].slice(1).toLowerCase()}`
+          : null,
+      }
+    })
+    .filter((v): v is { year: number; season: string | null } => Boolean(v))
+
+  if (parsed.length === 0) return `${sorted.length} 學期`
+  const years = parsed.map(p => p.year)
+  const minY = Math.min(...years)
+  const maxY = Math.max(...years)
+  const uniqueSeasons = Array.from(
+    new Set(parsed.map(p => p.season).filter(Boolean))
+  )
+
+  if (uniqueSeasons.length === 1 && parsed.every(p => p.season === uniqueSeasons[0])) {
+    return minY === maxY
+      ? `${minY} ${uniqueSeasons[0]}`
+      : `${minY}–${maxY} ${uniqueSeasons[0]} (${sorted.length}x)`
+  }
+  return minY === maxY
+    ? `${minY} (${sorted.length} terms)`
+    : `${minY}–${maxY} (${sorted.length} terms)`
+}
+
+// ── Activities (Talks, Workshops & Corporate Training) ───────────────────────
+
+export type ActivityCategory = "Talk" | "Workshop" | "Training"
+
+export const ACTIVITY_CATEGORY_OPTIONS: Array<{
+  value: ActivityCategory
+  label: string
+}> = [
+  { value: "Talk", label: "Talk（演講／論壇）" },
+  { value: "Workshop", label: "Workshop（工作坊／研習）" },
+  { value: "Training", label: "Training（企業內訓）" },
+]
+
+export interface ActivityItem {
+  id: string
+  order: number
+  title: string
+  category: ActivityCategory
+  host: string
+  hostZh: string | null
+  department: string | null
+  date: string
+  endDate: string | null
+  url: string | null
+  selection: boolean
+  notes: string | null
+}
+
+export function activityDateRank(dateStr: string | null | undefined): number {
+  const clean = String(dateStr || "").trim()
+  if (!clean) return 0
+  if (clean.toLowerCase() === "present") return 99999999
+  const parts = clean.split(/[/-]/).map(n => Number(n) || 0)
+  return (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)
+}
+
+export function extractActivityYear(dateStr: string | null | undefined): string | null {
+  const m = String(dateStr || "").match(/(\d{4})/)
+  return m ? m[1] : null
+}
+
+// ── Projects & Publications ──────────────────────────────────────────────────
 
 export interface ProjectItem {
   id: string

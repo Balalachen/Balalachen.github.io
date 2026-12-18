@@ -3,9 +3,18 @@ import About from "../about/about"
 import Projects from "../projects/projects"
 import Publications from "../publications/publications"
 import Summary from "../summary/summary"
-import WorkHistoryList from "../work-history/work-history-list"
+import ActivitiesList from "../work-history/activities-list"
+import ExperienceList from "../work-history/experience-list"
+import TeachingList from "../work-history/teaching-list"
 
-const MainContent = ({ history, projects, profile, publications }) => {
+const MainContent = ({
+  experiences,
+  teaching,
+  activities,
+  projects,
+  profile,
+  publications,
+}) => {
   return (
     <main className="lg:w-2/3 lg:pl-8 xl:pl-12">
       <Summary profile={profile} />
@@ -22,7 +31,9 @@ const MainContent = ({ history, projects, profile, publications }) => {
         publications={publications}
         fullname={profile.fullname}
       />
-      <WorkHistoryList historys={history} />
+      <ExperienceList experiences={experiences} />
+      <TeachingList teaching={teaching} />
+      <ActivitiesList activities={activities} />
     </main>
   )
 }

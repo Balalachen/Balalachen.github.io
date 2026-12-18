@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "import": "node import-to-firebase.mjs",
-    "sync": "node sync-from-firebase.mjs"
+    "sync": "node sync-from-firebase.mjs",
+    "migrate": "node migrate-work-history.mjs"
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

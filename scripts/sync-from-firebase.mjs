@@ -17,6 +17,10 @@ import yaml from "js-yaml"
 import { cert, initializeApp } from "firebase-admin/app"
 import { getFirestore } from "firebase-admin/firestore"
 import { getStorage } from "firebase-admin/storage"
+import {
+  sortTermsDesc,
+  transformWorkHistoryRecords,
+} from "./lib/workHistoryTransform.mjs"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -115,9 +119,22 @@ function dumpYaml(data) {
   })
 }
 
+function dateRank(dateStr) {
+  const clean = String(dateStr || "").trim()
+  if (!clean) return 0
+  if (clean.toLowerCase() === "present") return 99999999
+  const parts = clean.split(/[/-]/).map(n => Number(n) || 0)
+  return (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)
+}
+
 async function fetchOrderedCollection(db, name) {
-  const snapshot = await db.collection(name).orderBy("order", "asc").get()
-  return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+  const snapshot = await db.collection(name).get()
+  const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+  return docs.sort((a, b) => {
+    const ao = typeof a.order === "number" ? a.order : Number.MAX_SAFE_INTEGER
+    const bo = typeof b.order === "number" ? b.order : Number.MAX_SAFE_INTEGER
+    return ao - bo
+  })
 }
 
 async function main() {
@@ -146,13 +163,54 @@ async function main() {
   }
   const rawProfile = profileSnap.data()
 
-  const [rawSocial, rawWorkHistory, rawProjects, rawPublications] =
-    await Promise.all([
-      fetchOrderedCollection(db, "social"),
-      fetchOrderedCollection(db, "workHistory"),
-      fetchOrderedCollection(db, "projects"),
-      fetchOrderedCollection(db, "publications"),
-    ])
+  const [
+    rawSocial,
+    rawProjects,
+    rawPublications,
+    fetchedExperiences,
+    fetchedTeaching,
+    fetchedActivities,
+  ] = await Promise.all([
+    fetchOrderedCollection(db, "social"),
+    fetchOrderedCollection(db, "projects"),
+    fetchOrderedCollection(db, "publications"),
+    fetchOrderedCollection(db, "experiences"),
+    fetchOrderedCollection(db, "teaching"),
+    fetchOrderedCollection(db, "activities"),
+  ])
+
+  let rawExperiences = fetchedExperiences
+  let rawTeaching = fetchedTeaching
+  let rawActivities = fetchedActivities
+
+  // 過渡保護：若三個新集合皆尚未遷移，自動從舊 workHistory 即時轉換以免建置中斷
+  if (
+    rawExperiences.length === 0 &&
+    rawTeaching.length === 0 &&
+    rawActivities.length === 0
+  ) {
+    const legacyWorkHistory = await fetchOrderedCollection(db, "workHistory")
+    if (legacyWorkHistory.length > 0) {
+      console.warn(
+        `\n[WARN] Firestore 的 experiences / teaching / activities 皆為空，暫時由舊版 workHistory（${legacyWorkHistory.length} 筆）即時轉換。請儘速執行 migrate-work-history.mjs 完成正式遷移。`
+      )
+      const transformed = transformWorkHistoryRecords(legacyWorkHistory)
+      rawExperiences = transformed.experiences
+      rawTeaching = transformed.teaching
+      rawActivities = transformed.activities
+    }
+  }
+
+  // Activities 依 date 降冪排序
+  rawActivities = [...rawActivities].sort((a, b) => {
+    const diff = dateRank(b.date) - dateRank(a.date)
+    if (diff !== 0) return diff
+    const endDiff = dateRank(b.endDate) - dateRank(a.endDate)
+    if (endDiff !== 0) return endDiff
+    const ao = typeof a.order === "number" ? a.order : Number.MAX_SAFE_INTEGER
+    const bo = typeof b.order === "number" ? b.order : Number.MAX_SAFE_INTEGER
+    return ao - bo
+  })
 
   const profileImage = normalizeImagePath(rawProfile.image)
 
@@ -182,16 +240,43 @@ async function main() {
     url: strOrNull(d.url),
   }))
 
-  const workHistoryYamlData = rawWorkHistory.map(d => ({
-    selection: Boolean(d.selection),
-    company: strOrNull(d.company) || "",
+  const experiencesYamlData = rawExperiences.map(d => ({
+    type: strOrNull(d.type) === "education" ? "education" : "work",
+    organization: strOrNull(d.organization) || "",
     department: strOrNull(d.department),
-    position: strOrNull(d.position),
-    totime: strOrNull(d.totime),
-    fromtime: strOrNull(d.fromtime),
+    role: strOrNull(d.role) || "",
+    startDate: strOrNull(d.startDate),
+    endDate: strOrNull(d.endDate),
     url: strOrNull(d.url),
-    label: strOrNull(d.label) || "all",
-    notes: nonEmptyArrayOrNull(d.notes),
+    showInTimeline: Boolean(d.showInTimeline),
+    selection: Boolean(d.selection),
+    highlights: nonEmptyArrayOrNull(d.highlights),
+  }))
+
+  const teachingYamlData = rawTeaching.map(d => ({
+    institution: strOrNull(d.institution) || "",
+    institutionZh: strOrNull(d.institutionZh),
+    department: strOrNull(d.department),
+    courseName: strOrNull(d.courseName) || "",
+    role: strOrNull(d.role) || "Lecturer",
+    terms: sortTermsDesc(strArray(d.terms)),
+    url: strOrNull(d.url),
+    showInTimeline: Boolean(d.showInTimeline),
+    selection: Boolean(d.selection),
+    notes: strOrNull(d.notes),
+  }))
+
+  const activitiesYamlData = rawActivities.map(d => ({
+    title: strOrNull(d.title) || "",
+    category: strOrNull(d.category) || "Talk",
+    host: strOrNull(d.host) || "",
+    hostZh: strOrNull(d.hostZh),
+    department: strOrNull(d.department),
+    date: strOrNull(d.date) || "",
+    endDate: strOrNull(d.endDate),
+    url: strOrNull(d.url),
+    selection: Boolean(d.selection),
+    notes: strOrNull(d.notes),
   }))
 
   const projectsYamlData = rawProjects.map(d => ({
@@ -226,12 +311,14 @@ async function main() {
   }
 
   console.log("\n=== 讀取摘要 ===")
-  console.log(`- profile.yaml         : 1 筆`)
-  console.log(`- social.yaml          : ${socialYamlData.length} 筆`)
-  console.log(`- work-historyMod.yaml : ${workHistoryYamlData.length} 筆`)
-  console.log(`- projectsMod.yaml     : ${projectsYamlData.length} 筆`)
-  console.log(`- publications.yaml    : ${publicationsYamlData.length} 筆`)
-  console.log(`- 引用圖片              : ${referencedImages.size} 個檔案`)
+  console.log(`- profile.yaml      : 1 筆`)
+  console.log(`- social.yaml       : ${socialYamlData.length} 筆`)
+  console.log(`- experiences.yaml  : ${experiencesYamlData.length} 筆`)
+  console.log(`- teaching.yaml     : ${teachingYamlData.length} 筆`)
+  console.log(`- activities.yaml   : ${activitiesYamlData.length} 筆`)
+  console.log(`- projectsMod.yaml  : ${projectsYamlData.length} 筆`)
+  console.log(`- publications.yaml : ${publicationsYamlData.length} 筆`)
+  console.log(`- 引用圖片           : ${referencedImages.size} 個檔案`)
 
   if (args.dryRun) {
     console.log("\n[DRY-RUN] 完成讀取檢查，未寫入本地檔案。")
@@ -252,8 +339,18 @@ async function main() {
     "utf8"
   )
   fs.writeFileSync(
-    path.join(args.outDir, "work-historyMod.yaml"),
-    dumpYaml(workHistoryYamlData),
+    path.join(args.outDir, "experiences.yaml"),
+    dumpYaml(experiencesYamlData),
+    "utf8"
+  )
+  fs.writeFileSync(
+    path.join(args.outDir, "teaching.yaml"),
+    dumpYaml(teachingYamlData),
+    "utf8"
+  )
+  fs.writeFileSync(
+    path.join(args.outDir, "activities.yaml"),
+    dumpYaml(activitiesYamlData),
     "utf8"
   )
   fs.writeFileSync(

@@ -10,7 +10,16 @@ import StructuredData from "../components/structured-data/structured-data"
 import "../styles/style.css"
 
 const IndexPage = ({ data }) => {
-  const { history, profile, projects, site, social, publications } = data
+  const {
+    experiences,
+    teaching,
+    activities,
+    profile,
+    projects,
+    site,
+    social,
+    publications,
+  } = data
 
   return (
     <div className="min-h-screen flex flex-col antialiased bg-back dark:bg-back-dark leading-normal font-text text-front transition-colors duration-500">
@@ -24,11 +33,14 @@ const IndexPage = ({ data }) => {
         <Sidebar
           profile={profile}
           social={social.nodes}
-          history={history.nodes}
+          experiences={experiences.nodes}
+          teaching={teaching.nodes}
         />
 
         <MainContent
-          history={history.nodes}
+          experiences={experiences.nodes}
+          teaching={teaching.nodes}
+          activities={activities.nodes}
           profile={profile}
           projects={projects.nodes}
           publications={publications.nodes}
@@ -60,9 +72,19 @@ export const query = graphql`
         ...SocialFragment
       }
     }
-    history: allWorkHistoryModYaml {
+    experiences: allExperiencesYaml {
       nodes {
-        ...WorkHistoryModFragment
+        ...ExperienceFragment
+      }
+    }
+    teaching: allTeachingYaml {
+      nodes {
+        ...TeachingFragment
+      }
+    }
+    activities: allActivitiesYaml {
+      nodes {
+        ...ActivityFragment
       }
     }
     projects: allProjectsModYaml {

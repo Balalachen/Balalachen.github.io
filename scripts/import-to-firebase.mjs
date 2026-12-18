@@ -20,6 +20,7 @@ import yaml from "js-yaml"
 import { cert, initializeApp } from "firebase-admin/app"
 import { FieldValue, getFirestore } from "firebase-admin/firestore"
 import { getStorage } from "firebase-admin/storage"
+import { sortTermsDesc } from "./lib/workHistoryTransform.mjs"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -136,23 +137,68 @@ function normalizeSocial(raw) {
     }))
 }
 
-function normalizeWorkHistory(raw) {
+function normalizeExperiences(raw) {
   if (!Array.isArray(raw)) return []
   return raw
-    .filter(item => item && item.company)
+    .filter(item => item && item.organization)
     .map((item, idx) => ({
-      docId: `work-${String(idx + 1).padStart(3, "0")}`,
+      docId: `exp-${String(idx + 1).padStart(3, "0")}`,
       data: {
         order: idx,
-        company: String(item.company).trim(),
+        type: strOrNull(item.type) === "education" ? "education" : "work",
+        organization: String(item.organization).trim(),
         department: strOrNull(item.department),
-        position: strOrNull(item.position),
-        fromtime: strOrNull(item.fromtime),
-        totime: strOrNull(item.totime),
+        role: strOrNull(item.role) || "",
+        startDate: strOrNull(item.startDate),
+        endDate: strOrNull(item.endDate),
         url: strOrNull(item.url),
-        label: strOrNull(item.label) || "all",
+        showInTimeline: Boolean(item.showInTimeline),
         selection: Boolean(item.selection),
-        notes: strArray(item.notes),
+        highlights: strArray(item.highlights),
+      },
+    }))
+}
+
+function normalizeTeaching(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(item => item && item.institution && item.courseName)
+    .map((item, idx) => ({
+      docId: `teach-${String(idx + 1).padStart(3, "0")}`,
+      data: {
+        order: idx,
+        institution: String(item.institution).trim(),
+        institutionZh: strOrNull(item.institutionZh),
+        department: strOrNull(item.department),
+        courseName: String(item.courseName).trim(),
+        role: strOrNull(item.role) || "Lecturer",
+        terms: sortTermsDesc(strArray(item.terms)),
+        url: strOrNull(item.url),
+        showInTimeline: Boolean(item.showInTimeline),
+        selection: Boolean(item.selection),
+        notes: strOrNull(item.notes),
+      },
+    }))
+}
+
+function normalizeActivities(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(item => item && item.title)
+    .map((item, idx) => ({
+      docId: `act-${String(idx + 1).padStart(3, "0")}`,
+      data: {
+        order: idx,
+        title: String(item.title).trim(),
+        category: strOrNull(item.category) || "Talk",
+        host: strOrNull(item.host) || "",
+        hostZh: strOrNull(item.hostZh),
+        department: strOrNull(item.department),
+        date: strOrNull(item.date) || "",
+        endDate: strOrNull(item.endDate),
+        url: strOrNull(item.url),
+        selection: Boolean(item.selection),
+        notes: strOrNull(item.notes),
       },
     }))
 }
@@ -242,8 +288,12 @@ async function main() {
 
   const rawProfile = readYamlFile(path.join(args.contentDir, "profile.yaml"))
   const rawSocial = readYamlFile(path.join(args.contentDir, "social.yaml"))
-  const rawWork = readYamlFile(
-    path.join(args.contentDir, "work-historyMod.yaml")
+  const rawExperiences = readYamlFile(
+    path.join(args.contentDir, "experiences.yaml")
+  )
+  const rawTeaching = readYamlFile(path.join(args.contentDir, "teaching.yaml"))
+  const rawActivities = readYamlFile(
+    path.join(args.contentDir, "activities.yaml")
   )
   const rawProjects = readYamlFile(
     path.join(args.contentDir, "projectsMod.yaml")
@@ -252,7 +302,9 @@ async function main() {
 
   const profile = rawProfile ? normalizeProfile(rawProfile) : null
   const social = rawSocial ? normalizeSocial(rawSocial) : []
-  const workHistory = rawWork ? normalizeWorkHistory(rawWork) : []
+  const experiences = rawExperiences ? normalizeExperiences(rawExperiences) : []
+  const teaching = rawTeaching ? normalizeTeaching(rawTeaching) : []
+  const activities = rawActivities ? normalizeActivities(rawActivities) : []
   const projects = rawProjects ? normalizeProjects(rawProjects) : []
   const publications = rawPubs ? normalizePublications(rawPubs) : []
   const images = collectLocalImages(path.join(args.contentDir, "images"))
@@ -260,25 +312,18 @@ async function main() {
   console.log("\n=== 解析摘要 ===")
   console.log(`- siteConfig/profile : ${profile ? 1 : 0} 筆`)
   console.log(`- social             : ${social.length} 筆`)
-  console.log(`- workHistory        : ${workHistory.length} 筆`)
+  console.log(`- experiences        : ${experiences.length} 筆`)
+  console.log(`- teaching           : ${teaching.length} 筆`)
+  console.log(`- activities         : ${activities.length} 筆`)
   console.log(`- projects           : ${projects.length} 筆`)
   console.log(`- publications       : ${publications.length} 筆`)
   console.log(`- Storage images/    : ${images.length} 個檔案`)
 
   if (args.dryRun) {
     console.log("\n[DRY-RUN] 預覽內容（未寫入 Firebase）：")
-    console.log("siteConfig/profile:", JSON.stringify(profile, null, 2))
-    console.log("social[0..1]:", JSON.stringify(social.slice(0, 2), null, 2))
-    console.log(
-      "workHistory[0]:",
-      JSON.stringify(workHistory[0] || null, null, 2)
-    )
-    console.log("projects[0]:", JSON.stringify(projects[0] || null, null, 2))
-    console.log(
-      "publications[0]:",
-      JSON.stringify(publications[0] || null, null, 2)
-    )
-    console.log("images:", images)
+    console.log("experiences[0]:", JSON.stringify(experiences[0] || null, null, 2))
+    console.log("teaching[0]:", JSON.stringify(teaching[0] || null, null, 2))
+    console.log("activities[0]:", JSON.stringify(activities[0] || null, null, 2))
     return
   }
 
@@ -325,8 +370,20 @@ async function main() {
       updatedAt: timestamp,
     })
   }
-  for (const item of workHistory) {
-    batch.set(db.collection("workHistory").doc(item.docId), {
+  for (const item of experiences) {
+    batch.set(db.collection("experiences").doc(item.docId), {
+      ...item.data,
+      updatedAt: timestamp,
+    })
+  }
+  for (const item of teaching) {
+    batch.set(db.collection("teaching").doc(item.docId), {
+      ...item.data,
+      updatedAt: timestamp,
+    })
+  }
+  for (const item of activities) {
+    batch.set(db.collection("activities").doc(item.docId), {
       ...item.data,
       updatedAt: timestamp,
     })
@@ -344,19 +401,8 @@ async function main() {
     })
   }
 
-  try {
-    await batch.commit()
-    console.log("✓ Firestore 文件寫入完成")
-  } catch (err) {
-    if (err?.code === 5 || String(err?.message || "").includes("NOT_FOUND")) {
-      throw new Error(
-        `Firestore 回傳 5 NOT_FOUND（找不到資料庫 "${args.databaseId || "(default)"}"）。請確認：\n` +
-          `1) 已在 Firebase Console -> Build -> Firestore Database 點擊「Create database」建立資料庫；\n` +
-          `2) 若建立時有自訂 Database ID（非 "(default)"），請加上 --database <資料庫ID> 參數重跑。`
-      )
-    }
-    throw err
-  }
+  await batch.commit()
+  console.log("✓ Firestore 文件寫入完成")
 
   for (const img of images) {
     await bucket.upload(img.localPath, {

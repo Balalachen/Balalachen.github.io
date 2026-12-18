@@ -23,15 +23,21 @@ import {
   computeMergedPublicationPayload,
   type PlannedImportItem,
 } from "./citationParser"
-import type {
-  ProfileData,
-  ProjectItem,
-  PublicationItem,
-  PublicationVenueType,
-  SocialItem,
-  StorageImageEntry,
-  WorkHistoryItem,
-  WorkHistoryLabel,
+import {
+  activityDateRank,
+  sortTeachingTermsDesc,
+  type ActivityCategory,
+  type ActivityItem,
+  type ExperienceItem,
+  type ExperienceType,
+  type ProfileData,
+  type ProjectItem,
+  type PublicationItem,
+  type PublicationVenueType,
+  type SocialItem,
+  type StorageImageEntry,
+  type TeachingItem,
+  type TeachingRole,
 } from "../types/portfolio"
 
 function requireDb() {
@@ -181,54 +187,184 @@ export async function saveProject(
   return refDoc.id
 }
 
-export async function fetchWorkHistory(): Promise<WorkHistoryItem[]> {
+// ── Experiences (Work & Education) ───────────────────────────────────────────
+
+export async function fetchExperiences(): Promise<ExperienceItem[]> {
   const firestore = requireDb()
-  const snap = await getDocs(
-    query(collection(firestore, "workHistory"), orderBy("order", "asc"))
-  )
-  return snap.docs.map((docSnap, idx) => {
+  const snap = await getDocs(collection(firestore, "experiences"))
+  const items = snap.docs.map((docSnap, idx) => {
     const d = docSnap.data()
+    const rawType = strOrNull(d.type)
+    const expType: ExperienceType =
+      rawType === "education" ? "education" : "work"
     return {
       id: docSnap.id,
       order: typeof d.order === "number" ? d.order : idx,
-      company: String(d.company || ""),
+      type: expType,
+      organization: String(d.organization || ""),
       department: strOrNull(d.department),
-      position: strOrNull(d.position),
-      fromtime: strOrNull(d.fromtime),
-      totime: strOrNull(d.totime),
+      role: String(d.role || ""),
+      startDate: strOrNull(d.startDate),
+      endDate: strOrNull(d.endDate),
       url: strOrNull(d.url),
-      label: (strOrNull(d.label) || "all") as WorkHistoryLabel,
+      showInTimeline: Boolean(d.showInTimeline),
       selection: Boolean(d.selection),
-      notes: strArray(d.notes),
+      highlights: strArray(d.highlights),
     }
   })
+  return items.sort((a, b) => a.order - b.order)
 }
 
-export async function saveWorkHistoryItem(
-  item: Omit<WorkHistoryItem, "id">,
+export async function saveExperience(
+  item: Omit<ExperienceItem, "id">,
   existingId?: string
 ): Promise<string> {
   const firestore = requireDb()
   const payload = {
     order: item.order,
-    company: item.company.trim(),
+    type: item.type === "education" ? "education" : "work",
+    organization: item.organization.trim(),
     department: strOrNull(item.department),
-    position: strOrNull(item.position),
-    fromtime: strOrNull(item.fromtime),
-    totime: strOrNull(item.totime),
+    role: item.role.trim(),
+    startDate: strOrNull(item.startDate),
+    endDate: strOrNull(item.endDate),
     url: strOrNull(item.url),
-    label: item.label || "all",
+    showInTimeline: Boolean(item.showInTimeline),
     selection: Boolean(item.selection),
-    notes: item.notes.map(s => s.trim()).filter(Boolean),
+    highlights: item.highlights.map(s => s.trim()).filter(Boolean),
     updatedAt: serverTimestamp(),
   }
   if (existingId) {
-    await setDoc(doc(firestore, "workHistory", existingId), payload)
+    await setDoc(doc(firestore, "experiences", existingId), payload)
     return existingId
   }
-  const refDoc = await addDoc(collection(firestore, "workHistory"), payload)
+  const refDoc = await addDoc(collection(firestore, "experiences"), payload)
   return refDoc.id
 }
+
+// ── Teaching (Course-level) ──────────────────────────────────────────────────
+
+function parseTeachingRole(val: unknown): TeachingRole {
+  const s = strOrNull(val)
+  if (s === "Industry Mentor" || s === "Guest Lecturer") return s
+  return "Lecturer"
+}
+
+export async function fetchTeaching(): Promise<TeachingItem[]> {
+  const firestore = requireDb()
+  const snap = await getDocs(collection(firestore, "teaching"))
+  const items = snap.docs.map((docSnap, idx) => {
+    const d = docSnap.data()
+    return {
+      id: docSnap.id,
+      order: typeof d.order === "number" ? d.order : idx,
+      institution: String(d.institution || ""),
+      institutionZh: strOrNull(d.institutionZh),
+      department: strOrNull(d.department),
+      courseName: String(d.courseName || ""),
+      role: parseTeachingRole(d.role),
+      terms: sortTeachingTermsDesc(strArray(d.terms)),
+      url: strOrNull(d.url),
+      showInTimeline: Boolean(d.showInTimeline),
+      selection: Boolean(d.selection),
+      notes: strOrNull(d.notes),
+    }
+  })
+  return items.sort((a, b) => a.order - b.order)
+}
+
+export async function saveTeachingItem(
+  item: Omit<TeachingItem, "id">,
+  existingId?: string
+): Promise<string> {
+  const firestore = requireDb()
+  const payload = {
+    order: item.order,
+    institution: item.institution.trim(),
+    institutionZh: strOrNull(item.institutionZh),
+    department: strOrNull(item.department),
+    courseName: item.courseName.trim(),
+    role: parseTeachingRole(item.role),
+    terms: sortTeachingTermsDesc(item.terms),
+    url: strOrNull(item.url),
+    showInTimeline: Boolean(item.showInTimeline),
+    selection: Boolean(item.selection),
+    notes: strOrNull(item.notes),
+    updatedAt: serverTimestamp(),
+  }
+  if (existingId) {
+    await setDoc(doc(firestore, "teaching", existingId), payload)
+    return existingId
+  }
+  const refDoc = await addDoc(collection(firestore, "teaching"), payload)
+  return refDoc.id
+}
+
+// ── Activities (Talks, Workshops & Training) ─────────────────────────────────
+
+function parseActivityCategory(val: unknown): ActivityCategory {
+  const s = strOrNull(val)
+  if (s === "Workshop" || s === "Training") return s
+  return "Talk"
+}
+
+export async function fetchActivities(): Promise<ActivityItem[]> {
+  const firestore = requireDb()
+  const snap = await getDocs(collection(firestore, "activities"))
+  const items = snap.docs.map((docSnap, idx) => {
+    const d = docSnap.data()
+    return {
+      id: docSnap.id,
+      order: typeof d.order === "number" ? d.order : idx,
+      title: String(d.title || ""),
+      category: parseActivityCategory(d.category),
+      host: String(d.host || ""),
+      hostZh: strOrNull(d.hostZh),
+      department: strOrNull(d.department),
+      date: String(d.date || ""),
+      endDate: strOrNull(d.endDate),
+      url: strOrNull(d.url),
+      selection: Boolean(d.selection),
+      notes: strOrNull(d.notes),
+    }
+  })
+  return items.sort((a, b) => {
+    const diff = activityDateRank(b.date) - activityDateRank(a.date)
+    if (diff !== 0) return diff
+    const endDiff = activityDateRank(b.endDate) - activityDateRank(a.endDate)
+    if (endDiff !== 0) return endDiff
+    return a.order - b.order
+  })
+}
+
+export async function saveActivity(
+  item: Omit<ActivityItem, "id">,
+  existingId?: string
+): Promise<string> {
+  const firestore = requireDb()
+  const payload = {
+    order: item.order,
+    title: item.title.trim(),
+    category: parseActivityCategory(item.category),
+    host: item.host.trim(),
+    hostZh: strOrNull(item.hostZh),
+    department: strOrNull(item.department),
+    date: item.date.trim(),
+    endDate: strOrNull(item.endDate),
+    url: strOrNull(item.url),
+    selection: Boolean(item.selection),
+    notes: strOrNull(item.notes),
+    updatedAt: serverTimestamp(),
+  }
+  if (existingId) {
+    await setDoc(doc(firestore, "activities", existingId), payload)
+    return existingId
+  }
+  const refDoc = await addDoc(collection(firestore, "activities"), payload)
+  return refDoc.id
+}
+
+// ── Publications ─────────────────────────────────────────────────────────────
 
 export async function fetchPublications(): Promise<PublicationItem[]> {
   const firestore = requireDb()
@@ -244,7 +380,8 @@ export async function fetchPublications(): Promise<PublicationItem[]> {
       authors: String(d.authors || ""),
       proceedings: strOrNull(d.proceedings),
       published: strOrNull(d.published),
-      venueType: (strOrNull(d.venueType) as PublicationVenueType | null) || null,
+      venueType:
+        (strOrNull(d.venueType) as PublicationVenueType | null) || null,
       selection: Boolean(d.selection),
       award: strOrNull(d.award),
       dwlink: strOrNull(d.dwlink),
@@ -318,7 +455,6 @@ export async function applyPublicationImportPlan(
 
   const shift = insertPosition === "top" ? newEntries.length : 0
 
-  // Shift or update existing documents
   existingList.forEach((ex, idx) => {
     const updatedPayload = updatesById.get(ex.id)
     const nextOrder = idx + shift
@@ -338,7 +474,6 @@ export async function applyPublicationImportPlan(
     }
   })
 
-  // Create new documents
   const startOrder = insertPosition === "top" ? 0 : existingList.length
   newEntries.forEach((entry, idx) => {
     const newRef = doc(pubCol)
@@ -360,8 +495,16 @@ export async function applyPublicationImportPlan(
   }
 }
 
+export type CmsCollectionName =
+  | "social"
+  | "projects"
+  | "experiences"
+  | "teaching"
+  | "activities"
+  | "publications"
+
 export async function deleteCollectionDoc(
-  collectionName: "social" | "projects" | "workHistory" | "publications",
+  collectionName: CmsCollectionName,
   docId: string
 ): Promise<void> {
   const firestore = requireDb()
@@ -369,7 +512,7 @@ export async function deleteCollectionDoc(
 }
 
 export async function updateCollectionOrder(
-  collectionName: "social" | "projects" | "workHistory" | "publications",
+  collectionName: CmsCollectionName,
   orderedIds: string[]
 ): Promise<void> {
   const firestore = requireDb()

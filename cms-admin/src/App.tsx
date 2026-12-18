@@ -19,21 +19,32 @@ import {
   IconBriefcase,
   IconChevronDown,
   IconChevronRight,
+  IconGraduationCap,
   IconGrid,
   IconLink,
   IconLogOut,
   IconMenu,
+  IconMic,
   IconPanelLeft,
   IconUser,
 } from "./components/Icons"
 import { PublishPanel } from "./components/PublishPanel"
 import { ProfileEditor } from "./components/sections/ProfileEditor"
 import { ProjectsEditor } from "./components/sections/ProjectsEditor"
-import { WorkHistoryEditor } from "./components/sections/WorkHistoryEditor"
+import { ExperienceEditor } from "./components/sections/ExperienceEditor"
+import { TeachingEditor } from "./components/sections/TeachingEditor"
+import { ActivitiesEditor } from "./components/sections/ActivitiesEditor"
 import { PublicationsEditor } from "./components/sections/PublicationsEditor"
 import { SocialEditor } from "./components/sections/SocialEditor"
 
-type TabKey = "projects" | "workHistory" | "publications" | "profile" | "social"
+type TabKey =
+  | "projects"
+  | "experiences"
+  | "teaching"
+  | "activities"
+  | "publications"
+  | "profile"
+  | "social"
 
 const SIDEBAR_STORAGE_KEY = "portfolio_cms_sidebar_collapsed"
 
@@ -50,10 +61,22 @@ const NAV_ITEMS: Array<{
     icon: <IconGrid />,
   },
   {
-    key: "workHistory",
-    label: "Experience & Talks",
-    subtitle: "經歷、學歷與演講工作坊",
+    key: "experiences",
+    label: "Experience",
+    subtitle: "職涯經歷與學歷主線",
     icon: <IconBriefcase />,
+  },
+  {
+    key: "teaching",
+    label: "Teaching",
+    subtitle: "各校授課課程與開課學期",
+    icon: <IconGraduationCap />,
+  },
+  {
+    key: "activities",
+    label: "Talks & Workshops",
+    subtitle: "演講、工作坊與企業內訓",
+    icon: <IconMic />,
   },
   {
     key: "publications",
@@ -406,12 +429,16 @@ export function App() {
           )}
 
           <div className="workspace-breadcrumb">
-            <span className="eyebrow">CONTENT / {currentNav.label.toUpperCase()}</span>
+            <span className="eyebrow">
+              CONTENT / {currentNav.label.toUpperCase()}
+            </span>
           </div>
 
           <section className="cms-workspace">
             {activeTab === "projects" && <ProjectsEditor />}
-            {activeTab === "workHistory" && <WorkHistoryEditor />}
+            {activeTab === "experiences" && <ExperienceEditor />}
+            {activeTab === "teaching" && <TeachingEditor />}
+            {activeTab === "activities" && <ActivitiesEditor />}
             {activeTab === "publications" && <PublicationsEditor />}
             {activeTab === "profile" && <ProfileEditor />}
             {activeTab === "social" && <SocialEditor />}
